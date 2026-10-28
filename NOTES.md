@@ -12,8 +12,18 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | 2026-10-28 | Hard | `a67cf37` | **203** | 22 | 93 | Run id `f8521d4d-a249-4693-a352-f9c8c2ab7de4` (offline mean 230.3) |
 | 2026-10-28 | Expert | `a67cf37` | **228** | 22 | 118 | Run id `c72c88cb-8470-4345-9078-d101a5a01a13` (offline mean 227.3) |
 | 2026-10-28 | Nightmare | `a67cf37` | **518** | 49 | 273 | Run id `f8e0db35-dd10-48eb-bb6c-4a275c667a89` (offline mean 534.5); rank #128 afterwards |
+| 2026-10-28 | Nightmare | `338a8e0` | **514** | 48 | 274 | Run id `94330929-ed4d-482e-b352-4d40d8282de7` |
+| 2026-10-28 | Expert | `338a8e0` | **229** | 22 | 119 | Run id `bd647b2d-4b5b-4698-89d5-883a05e1f542` |
+| 2026-10-28 | Hard | `338a8e0` | **240** | 27 | 105 | Run id `17710792-e2aa-4e73-9883-725e2346a19e` |
+| 2026-10-28 | Medium | `338a8e0` | **203** | 22 | 93 | Run id `ef5f4e01-280a-46ea-9ca6-5fbaf7a58cde` |
+| 2026-10-28 | Easy | `338a8e0` | **141** | 16 | 61 | Run id `1c5d7ffb-c894-4b17-a734-37cfeb434888` |
+| 2026-10-28 | Nightmare | `338a8e0` | **570** | 53 | 305 | Run id `36bb03ff-97c9-4264-9374-bf8089f913f4` |
+| 2026-10-28 | Expert | `338a8e0` | **213** | 21 | 108 | Run id `60fd933b-7790-4e6a-ac6a-dbb33cdd9b7d` |
+| 2026-10-28 | Hard | `338a8e0` | **228** | 24 | 108 | Run id `aaced548-396f-49d6-9bd7-50b42e325ef9` |
+| 2026-10-28 | Medium | `338a8e0` | **186** | 20 | 86 | Run id `22304611-5356-40ab-898b-9782e4344e80` |
+| 2026-10-28 | Easy | `338a8e0` | **147** | 17 | 62 | Run id `eb3423f4-f208-4e0a-b24e-ce596d8b26cf` |
 
-Best per store: Easy 145 · Medium 201 · Hard 203 · Expert 228 · Nightmare 518. Total 1295 (rank #128).
+Best per store: Easy 147 · Medium 203 · Hard 240 · Expert 229 · Nightmare 570. Total 1389 (rank #122 after game 15).
 
 ## Offline benchmarks
 
@@ -72,6 +82,7 @@ A change counts as real when it moves a store's 50-seed mean by more than about 
 | Starvation priority (rounds working without a pickup/load) | Expert +11, Nightmare +21 |
 | Sticky carried-item commitments | Sum 1210 → 1249 (Nightmare +33) |
 | Parking excludes shelf-access cells; +0.5 cost on bay-row cells passed through | Sum 1249 → 1309 |
+| Closing-aware jobs (`338a8e0`): charge delay in reaching a truck whose remaining items are all claimed (Expert/Nightmare), fuller bundles on Easy (`FILL` 0.75) | Simulator 50 seeds: +22.2 sum (Easy +4.3, Expert +4.8, Nightmare +13.1); held-out seeds 51–100: +21.8 |
 | Leave staging when `ready - distance ≤ 14` (was 4) | Sum 1309 → 1331.5; 25 and 99 gave 1327.8 |
 
 ## What did not work
@@ -82,6 +93,10 @@ A change counts as real when it moves a store's 50-seed mean by more than about 
 | Any-order planning + stuck priority, without wait tie-break | Hard 32, Nightmare 42 | Bots kept postponing "make way" moves |
 | Smaller jobs so more bots work in parallel (fair share of open items) | Sum 1249 → 1132 (Nightmare −78) | More bots moving = more congestion |
 | Capping active bots (6 / 10 / 14) | Nightmare 398 / 456 / 489 vs 487 uncapped | No gain; congestion isn't fixed by idling bots |
+| Free bots take a busy bot's later planned pickups (steal) | Simulator: Hard −21, Expert −11, Nightmare −56 | Again: more parallel trips = more congestion |
+| Charging total arrival time at closing trucks (not just delay) | Easy −12.5, Medium −21, Hard −25 | Made jobs that finish orders look slow |
+| `FILL` 0.75 / 0.9 on all stores | Easy +6.4 but Hard −12.5, Nightmare −41 | Kept for Easy only |
+| Longer A* horizon (26), more staging cells, more expansions | No change or slightly worse | Not the bottleneck |
 | Bay-row tax 1.0 | Sum 1299 (Nightmare 528, but one Hard game 151) | 0.5 is safer across stores |
 | Bots waiting on load cells of away trucks | Blocked the top corridor | Replaced by staging cells |
 
