@@ -1,179 +1,506 @@
-"""Grocery Bot starter. Stdout is JSON; send diagnostic logs to stderr."""
+"""Grocery Bot: greedy job assignment plus prioritized space-time A*.
 
+Stdout carries protocol JSON only; diagnostics go to stderr.
+Uses only the public game_state; keeps per-game memory between rounds.
+"""
+
+import heapq
 import json
+import random
 import sys
-from collections import deque
+import time
+from collections import Counter, deque
+from itertools import permutations
 
-INVENTORY_CAPACITY = 3
+CAPACITY = 3
+HORIZON = 18
+ROUND_BUDGET = 0.9  # seconds of planning before remaining bots just wait
+MAX_EXPANSIONS = 4000
 MOVES = {(0, -1): "move_up", (0, 1): "move_down", (-1, 0): "move_left", (1, 0): "move_right"}
+INF = float("inf")
 
 
-def needed_items(order: dict) -> dict[str, int]:
-    needed: dict[str, int] = {}
-    for item in order["items_required"]:
-        needed[item] = needed.get(item, 0) + 1
-    for item in order["items_delivered"]:
-        needed[item] = needed.get(item, 0) - 1
-    return {k: v for k, v in needed.items() if v > 0}
+def log(*args) -> None:
+    print(*args, file=sys.stderr, flush=True)
 
 
-def blocked_cells(state: dict) -> set[tuple[int, int]]:
-    """Walls and shelves. A cell holding an item is a shelf, and shelves block."""
-    blocked = {(x, y) for x, y in state["grid"]["walls"]}
-    blocked |= {tuple(item["position"]) for item in state["items"]}
-    return blocked
+class Store:
+    """Static layout: walkable cells, shelf access cells, cached BFS distances."""
+
+    def __init__(self, state: dict):
+        grid = state["grid"]
+        self.width, self.height = grid["width"], grid["height"]
+        blocked = {tuple(w) for w in grid["walls"]} | {tuple(i["position"]) for i in state["items"]}
+        self.walk = {
+            (x, y) for x in range(self.width) for y in range(self.height) if (x, y) not in blocked
+        }
+        self.nbrs = {
+            c: [(c[0] + dx, c[1] + dy) for dx, dy in MOVES if (c[0] + dx, c[1] + dy) in self.walk]
+            for c in self.walk
+        }
+        self.access = {}
+        self.items_by_type: dict[str, list[str]] = {}
+        for item in state["items"]:
+            x, y = item["position"]
+            cells = [c for c in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)) if c in self.walk]
+            if cells:
+                self.access[item["id"]] = cells
+                self.items_by_type.setdefault(item["type"], []).append(item["id"])
+        self.load_cells = {t["id"]: [tuple(c) for c in t["load_cells"]] for t in state["trucks"]}
+        self.all_load_cells = {c for cells in self.load_cells.values() for c in cells}
+        self.spawn = tuple(state["bots"][0]["position"]) if state["round"] == 0 else None
+        # Parking keeps idle bots off the bay row and the row in front of it.
+        load_rows = {c[1] for c in self.all_load_cells}
+        near = load_rows | {y + 1 for y in load_rows} | {y - 1 for y in load_rows}
+        self.parking = {c for c in self.walk if c[1] not in near} or set(self.walk)
+        self._dist: dict = {}
+        self._dist_set: dict = {}
+
+    def bfs(self, sources) -> dict:
+        dist = {s: 0 for s in sources}
+        queue = deque(sources)
+        while queue:
+            c = queue.popleft()
+            d = dist[c] + 1
+            for n in self.nbrs[c]:
+                if n not in dist:
+                    dist[n] = d
+                    queue.append(n)
+        return dist
+
+    def dist_from(self, cell) -> dict:
+        d = self._dist.get(cell)
+        if d is None:
+            d = self._dist[cell] = self.bfs([cell])
+        return d
+
+    def d(self, a, b) -> float:
+        return self.dist_from(a).get(b, INF)
+
+    def dist_to_set(self, goals: frozenset) -> dict:
+        d = self._dist_set.get(goals)
+        if d is None:
+            if len(self._dist_set) > 5000:
+                self._dist_set.clear()
+            d = self._dist_set[goals] = self.bfs(list(goals))
+        return d
+
+    def d_load(self, cell, truck_id):
+        """Distance to the nearest load cell of a truck, and that cell."""
+        best, best_cell = INF, None
+        dist = self.dist_from(cell)
+        for lc in self.load_cells[truck_id]:
+            v = dist.get(lc, INF)
+            if v < best:
+                best, best_cell = v, lc
+        return best, best_cell
 
 
-def bfs(start: tuple[int, int], goals: set, blocked: set, width: int, height: int) -> list | None:
-    """Shortest path from start to any goal, as a list of cells. None if unreachable."""
-    if start in goals:
-        return [start]
+class Reservations:
+    """Who is where at each future step, and who steps into which cell when.
 
-    queue = deque([start])
-    came_from = {start: None}
+    Moves resolve in bot ID order, so a bot can follow a lower-ID bot into the
+    cell it just left, but not a higher-ID one, and a lower-ID bot cannot step
+    into a cell a higher-ID bot is still standing in.
+    """
 
-    while queue:
-        cell = queue.popleft()
-        x, y = cell
-        for dx, dy in MOVES:
-            nxt = (x + dx, y + dy)
-            if nxt in came_from or nxt in blocked:
-                continue
-            if not (0 <= nxt[0] < width and 0 <= nxt[1] < height):
-                continue
-            came_from[nxt] = cell
-            if nxt in goals:
-                path = [nxt]
-                while came_from[path[-1]] is not None:
-                    path.append(came_from[path[-1]])
-                return path[::-1]
-            queue.append(nxt)
+    def __init__(self, spawn):
+        self.spawn = spawn
+        self.occ: dict = {}  # (cell, t) -> bot id
+        self.enter: dict = {}  # (cell, t) -> id of the bot stepping into cell at t + 1
 
-    return None
+    def can_be(self, me, c, t):
+        if c == self.spawn:
+            return True
+        o = self.occ.get((c, t))
+        if o is not None and o != me:
+            return False
+        e = self.enter.get((c, t))
+        return e is None or e > me  # a lower-ID mover would find me still here
 
+    def can_arrive(self, me, n, t):
+        """Step into n at time t (from another cell)."""
+        if n == self.spawn:
+            return True
+        o = self.occ.get((n, t - 1))
+        return o is None or o < me  # a higher-ID bot there moves after me
 
-def step_toward(bot_id: int, path: list) -> dict:
-    if not path or len(path) < 2:
-        return {"bot": bot_id, "action": "wait"}
-    (x, y), (nx, ny) = path[0], path[1]
-    return {"bot": bot_id, "action": MOVES[(nx - x, ny - y)]}
-
-
-def neighbours(cell: tuple[int, int], width: int, height: int) -> set:
-    x, y = cell
-    return {(x + dx, y + dy) for dx, dy in MOVES if 0 <= x + dx < width and 0 <= y + dy < height}
-
-
-def nearest_item(pos: tuple, wanted: dict, state: dict, avoid: set, claimed: set) -> tuple:
-    """The nearest unclaimed item of a wanted type, and the path to beside it."""
-    width, height = state["grid"]["width"], state["grid"]["height"]
-    target, best_path = None, None
-    for item in state["items"]:
-        if item["id"] in claimed or wanted.get(item["type"], 0) <= 0:
-            continue
-        goals = neighbours(tuple(item["position"]), width, height) - avoid
-        path = bfs(pos, goals, avoid, width, height)
-        if path and (best_path is None or len(path) < len(best_path)):
-            target, best_path = item, path
-    return target, best_path
+    def add(self, me, path, hold, horizon):
+        for t, c in enumerate(path):
+            self.occ[(c, t)] = me
+            if t and c != path[t - 1]:
+                self.enter[(c, t - 1)] = me
+        end = len(path) - 1
+        for t in range(end + 1, min(end + hold, horizon + 2) + 1):
+            self.occ[(path[end], t)] = me
 
 
-def decide_actions(state: dict) -> list[dict]:
-    """Each bot fills one truck, picking the shortest round trip."""
-    width, height = state["grid"]["width"], state["grid"]["height"]
-    blocked = blocked_cells(state)
-    position = {b["id"]: tuple(b["position"]) for b in state["bots"]}
+class Brain:
+    def __init__(self):
+        self.store: Store | None = None
+        self.plans: dict[int, list] = {}  # bot id -> list of [item_id, type, truck_id]
+        self.held_pref: dict[int, list] = {}  # bot id -> trucks its items were committed to
+        self.stuck: dict[int, int] = {}  # bot id -> rounds without progress
+        self.last_seen: dict[int, tuple] = {}
+        self.rng = random.Random(7)
+        self.history: dict[int, deque] = {}
+        self.prev_pos: dict[int, tuple | None] = {}
 
-    docked = [t for t in state["trucks"] if t["state"] == "docked" and t["order"]]
-    coming = [t for t in state["trucks"] if t["state"] != "docked" and t["order"]]
-    need = {t["id"]: needed_items(t["order"]) for t in docked + coming}
-    demand = {k: dict(v) for k, v in need.items()}
-    cells = {t["id"]: {tuple(c) for c in t["load_cells"]} for t in state["trucks"]}
+    # ---------- job assignment ----------
 
-    def carry(inventory: list[str], truck_id: int) -> int:
-        left = dict(need[truck_id])
-        hits = 0
-        for item in inventory:
-            if left.get(item, 0) > 0:
-                left[item] -= 1
-                hits += 1
-        return hits
+    def route_time(self, pos, picks, load_trucks, ready):
+        """Rounds until the last load of a job; returns (time, truck visit order)."""
+        st = self.store
+        t, cur = 0, pos
+        for _item_id, _typ, _truck, cell in picks:
+            t += st.d(cur, cell) + 1
+            cur = cell
+        if not load_trucks:
+            return t, []
+        best, best_order = INF, None
+        orders = permutations(load_trucks) if len(load_trucks) <= 3 else [tuple(load_trucks)]
+        for order in orders:
+            tt, c = t, cur
+            for tr in order:
+                dd, lc = st.d_load(c, tr)
+                if lc is None:
+                    tt = INF
+                    break
+                tt = max(tt + dd, ready[tr]) + 1
+                c = lc
+            if tt < best:
+                best, best_order = tt, list(order)
+        return best, best_order
 
-    # Items already carried are on their way to the truck that suits them best.
-    goal: dict[int, int | None] = {}
-    for bot in state["bots"]:
-        best = max(docked, key=lambda t: carry(bot["inventory"], t["id"]), default=None)
-        if best is None or not carry(bot["inventory"], best["id"]):
-            best = max(coming, key=lambda t: carry(bot["inventory"], t["id"]), default=None)
-        goal[bot["id"]] = None
-        if best is not None and carry(bot["inventory"], best["id"]):
-            goal[bot["id"]] = best["id"]
-            for item in bot["inventory"]:
-                if demand[best["id"]].get(item, 0) > 0:
-                    demand[best["id"]][item] -= 1
+    def best_pick_cell(self, cur, typ, truck):
+        st = self.store
+        best, best_choice = INF, None
+        dist = st.dist_from(cur)
+        for item_id in st.items_by_type.get(typ, ()):
+            for cell in st.access[item_id]:
+                v = dist.get(cell, INF)
+                if v == INF:
+                    continue
+                v += st.d_load(cell, truck)[0] * 0.5
+                if v < best:
+                    best, best_choice = v, (item_id, cell)
+        return best_choice
 
-    def to_bay(cell: tuple, truck: dict) -> int:
-        return abs(cell[0] - truck["bay"][0]) + cell[1]
-
-    claimed: set[str] = set()
-    reserved: set[tuple[int, int]] = set()
-    actions = []
-
-    for bot in state["bots"]:
-        bot_id = bot["id"]
-        pos = position[bot_id]
-        inventory = bot["inventory"]
-        target = goal[bot_id]
-
-        # Lower IDs move first, so they get right of way: this bot also steers
-        # around the next few cells they plan to walk through. Without that, two
-        # bots meeting in the one-cell corridor swap detours every round.
-        avoid = blocked | reserved | (set(position.values()) - {pos})
-
-        here = next((t for t in docked if pos in cells[t["id"]]), None)
-        action, path = None, None
-
-        if here and target == here["id"]:
-            action = {"bot": bot_id, "action": "load"}
-
-        if action is None and len(inventory) < INVENTORY_CAPACITY:
-            # Docked trucks first; pre-pick for the others when none need anything.
-            if target is not None:
-                choices = [t for t in docked + coming if t["id"] == target]
-            else:
-                choices = [t for t in docked if any(v > 0 for v in demand[t["id"]].values())]
-                choices = choices or [t for t in coming if any(v > 0 for v in demand[t["id"]].values())]
+    def build_job(self, pos, held, free_cap, remaining, ready, unit_value):
+        """Greedy: keep adding pickups while the points-per-round rate improves."""
+        picks = []
+        value = sum(unit_value[t] * n for t, n in held.items())
+        trucks = set(held)
+        time_now, _ = self.route_time(pos, picks, trucks, ready)
+        rate = value / time_now if value and time_now else 0.0
+        rem = {t: Counter(c) for t, c in remaining.items()}
+        for _ in range(free_cap):
+            cur = picks[-1][3] if picks else pos
             best = None
-            for truck in choices:
-                item, item_path = nearest_item(pos, demand[truck["id"]], state, avoid, claimed)
-                if item:
-                    trip = len(item_path) + to_bay(tuple(item["position"]), truck)
-                    if best is None or trip < best[0]:
-                        best = (trip, truck["id"], item, item_path)
-            if best:
-                _, truck_id, item, path = best
-                claimed.add(item["id"])
-                demand[truck_id][item["type"]] -= 1
-                if len(path) == 1:
-                    action = {"bot": bot_id, "action": "pick_up", "item_id": item["id"]}
+            for tr, cnt in rem.items():
+                for typ, n in cnt.items():
+                    if n <= 0:
+                        continue
+                    choice = self.best_pick_cell(cur, typ, tr)
+                    if choice is None:
+                        continue
+                    cand = picks + [(choice[0], typ, tr, choice[1])]
+                    tt, _ = self.route_time(pos, cand, trucks | {tr}, ready)
+                    if tt == INF:
+                        continue
+                    r = (value + unit_value[tr]) / tt
+                    if best is None or r > best[0]:
+                        best = (r, cand, tr, typ)
+            if best is None or best[0] <= rate:
+                break
+            rate, picks = best[0], best[1]
+            trucks.add(best[2])
+            value += unit_value[best[2]]
+            rem[best[2]][best[3]] -= 1
+        return rate, picks
 
-        if action is None and path is None and target is not None:
-            path = bfs(pos, cells[target] - avoid, avoid, width, height)
+    # ---------- movement ----------
 
-        if action is None:
-            action = step_toward(bot_id, path)
-        if path:
-            reserved.update(path[1:4])
-        actions.append(action)
+    def astar(self, me, start, goals, hold, res, unplanned, horizon, back=None):
+        """Space-time A* from start to any goal cell where the bot can stay `hold` steps.
 
-    return actions
+        unplanned: cells of bots not yet planned. They block step 1 (their move is
+        unknown) and are discouraged afterwards so traffic routes around them.
+        Returns the cell sequence from t=0, or a partial path toward the goal.
+        """
+        st = self.store
+        hmap = st.dist_to_set(frozenset(goals))
+        if start not in hmap:
+            return None
+
+        def can_hold(c, t):
+            return all(res.can_be(me, c, k) for k in range(t + 1, min(t + hold, horizon + 2) + 1))
+
+        start_key = (start, 0)
+        parent = {start_key: None}
+        gbest = {start_key: 0.0}
+        heap = [(float(hmap[start]), 0.0, 0, start)]
+        best_partial, best_score = start_key, (0, float(hmap[start]))
+        expansions = 0
+        key = None
+        while heap:
+            f, g, t, c = heapq.heappop(heap)
+            if g > gbest.get((c, t), INF):
+                continue
+            expansions += 1
+            if c in goals and can_hold(c, t):
+                key = (c, t)
+                break
+            if (-t, f) < best_score:
+                best_partial, best_score = (c, t), (-t, f)
+            if t >= horizon or expansions > MAX_EXPANSIONS:
+                continue
+            nt = t + 1
+            for n in st.nbrs[c] + [c]:
+                hn = hmap.get(n)
+                if hn is None or not res.can_be(me, n, nt):
+                    continue
+                # Waiting now costs a little more than waiting later; otherwise a
+                # bot that must make way plans to leave "next round" every round.
+                cost = 1.0 + 0.02 * (horizon - t) if n == c else 1.0
+                if n != c:
+                    if not res.can_arrive(me, n, nt):
+                        continue
+                    if n in unplanned:
+                        if nt == 1:
+                            continue
+                        cost = 1.6
+                    if nt == 1 and n == back:
+                        cost += 1.5  # discourage undoing last round's move
+                ng = g + cost
+                k = (n, nt)
+                if ng < gbest.get(k, INF):
+                    gbest[k] = ng
+                    parent[k] = (c, t)
+                    heapq.heappush(heap, (ng + hn, ng, nt, n))
+        if key is None:
+            key = best_partial
+        path = []
+        while key is not None:
+            path.append(key[0])
+            key = parent[key]
+        return path[::-1]
+
+    def plan_moves(self, bots, pos, intents, order, t0):
+        """Plan movers in priority order. Returns (actions, first bot left in a conflict)."""
+        st = self.store
+        res = Reservations(st.spawn)
+        for b in bots:
+            res.occ[(pos[b["id"]], 0)] = b["id"]
+        acts = {}
+        for bid, intent in intents.items():
+            if intent[0] == "act":
+                acts[bid] = intent[1]
+                res.add(bid, [pos[bid]], 1, HORIZON)
+        unplanned = {bid: pos[bid] for bid in order}
+        failed = None
+        for bid in order:
+            p = unplanned.pop(bid)
+            _, goals, hold, _rank = intents[bid]
+            others = set(unplanned.values()) - {st.spawn}
+            path = None
+            if time.monotonic() - t0 < ROUND_BUDGET:
+                path = self.astar(bid, p, goals, hold, res, others, HORIZON, self.prev_pos.get(bid))
+            if not path or len(path) < 2:
+                if failed is None and not (res.can_be(bid, p, 1) and res.can_be(bid, p, 2)):
+                    failed = bid  # standing still breaks someone else's plan
+                res.add(bid, [p], HORIZON + 2, HORIZON)
+                acts[bid] = {"bot": bid, "action": "wait"}
+                continue
+            res.add(bid, path, hold, HORIZON)
+            (x, y), (nx, ny) = path[0], path[1]
+            move = MOVES.get((nx - x, ny - y))
+            acts[bid] = {"bot": bid, "action": move} if move else {"bot": bid, "action": "wait"}
+        return acts, failed
+
+    # ---------- main decision ----------
+
+    def decide(self, state: dict) -> list[dict]:
+        t0 = time.monotonic()
+        if self.store is None or self.store.width != state["grid"]["width"]:
+            self.store = Store(state)
+        st = self.store
+        bots = sorted(state["bots"], key=lambda b: b["id"])
+        pos = {b["id"]: tuple(b["position"]) for b in bots}
+        inv = {b["id"]: list(b["inventory"]) for b in bots}
+        trucks = {t["id"]: t for t in state["trucks"]}
+
+        # Stuck: no pickup/load and only revisiting recent cells (covers oscillation).
+        for b in bots:
+            bid = b["id"]
+            hist = self.history.setdefault(bid, deque(maxlen=6))
+            prev_inv = self.last_seen.get(bid)
+            if prev_inv != tuple(inv[bid]) or pos[bid] not in hist:
+                self.stuck[bid] = 0
+            else:
+                self.stuck[bid] = self.stuck.get(bid, 0) + 1
+            self.prev_pos[bid] = hist[-1] if hist else None
+            hist.append(pos[bid])
+            self.last_seen[bid] = tuple(inv[bid])
+
+        need, ready = {}, {}
+        for tr in state["trucks"]:
+            order = tr["order"]
+            if tr["state"] == "leaving" or not order or order.get("complete"):
+                continue
+            n = Counter(order["items_required"]) - Counter(order["items_delivered"])
+            if n:
+                need[tr["id"]] = n
+                ready[tr["id"]] = 0 if tr["state"] == "docked" else tr["rounds_until_back"]
+        remaining = {t: Counter(c) for t, c in need.items()}
+        unit_value = {t: 1 + 5 / sum(c.values()) for t, c in need.items()}
+
+        # 1. Commit carried items to trucks, earliest delivery first.
+        cands = []
+        for b in bots:
+            bid = b["id"]
+            pref = self.held_pref.get(bid, [])
+            for idx, typ in enumerate(inv[bid]):
+                for tr in need:
+                    if need[tr][typ] > 0:
+                        dd, _ = st.d_load(pos[bid], tr)
+                        eta = max(dd, ready[tr]) - (2 if tr in pref else 0)
+                        cands.append((eta, bid, idx, tr, typ))
+        cands.sort()
+        held = {b["id"]: Counter() for b in bots}
+        used = set()
+        for _eta, bid, idx, tr, typ in cands:
+            if (bid, idx) in used or remaining[tr][typ] <= 0:
+                continue
+            used.add((bid, idx))
+            remaining[tr][typ] -= 1
+            held[bid][tr] += 1
+        self.held_pref = {bid: list(c) for bid, c in held.items()}
+
+        # 2. Keep still-valid planned pickups.
+        for b in bots:
+            bid = b["id"]
+            keep = []
+            room = CAPACITY - len(inv[bid])
+            for p in self.plans.get(bid, []):
+                _item_id, typ, tr = p
+                if len(keep) < room and tr in remaining and remaining[tr][typ] > 0:
+                    remaining[tr][typ] -= 1
+                    keep.append(p)
+            self.plans[bid] = keep
+
+        # 3. Greedy assignment of new pickups to bots without pending pickups.
+        heap = []
+        for b in bots:
+            bid = b["id"]
+            if self.plans[bid] or len(inv[bid]) >= CAPACITY:
+                continue
+            rate, picks = self.build_job(pos[bid], held[bid], CAPACITY - len(inv[bid]), remaining, ready, unit_value)
+            if picks:
+                heap.append((-rate, bid, picks))
+        heapq.heapify(heap)
+        while heap:
+            _neg, bid, picks = heapq.heappop(heap)
+            check = Counter((p[2], p[1]) for p in picks)
+            if all(remaining[tr][typ] >= n for (tr, typ), n in check.items()):
+                for (tr, typ), n in check.items():
+                    remaining[tr][typ] -= n
+                self.plans[bid] = [[p[0], p[1], p[2]] for p in picks]
+            else:
+                rate, picks = self.build_job(pos[bid], held[bid], CAPACITY - len(inv[bid]), remaining, ready, unit_value)
+                if picks:
+                    heapq.heappush(heap, (-rate, bid, picks))
+
+        # 4. Decide each bot's immediate action or movement goal.
+        intents = {}  # bid -> ("act", action) | ("go", goals, hold, rank)
+        for b in bots:
+            bid = b["id"]
+            p = pos[bid]
+            here = next((t for t, cells in st.load_cells.items() if p in cells), None)
+            if (
+                here is not None
+                and trucks[here]["state"] == "docked"
+                and here in need
+                and any(need[here][typ] > 0 for typ in inv[bid])
+            ):
+                intents[bid] = ("act", {"bot": bid, "action": "load"})
+                continue
+            plan = self.plans[bid]
+            if plan:
+                _item_id, typ, _tr = plan[0]
+                adjacent = [i for i in st.items_by_type.get(typ, ()) if p in st.access[i]]
+                if adjacent:
+                    intents[bid] = ("act", {"bot": bid, "action": "pick_up", "item_id": adjacent[0]})
+                    plan.pop(0)
+                else:
+                    intents[bid] = ("go", set(st.access[plan[0][0]]), 2, 1)
+                continue
+            if held[bid]:
+                _, order = self.route_time(p, [], set(held[bid]), ready)
+                tr = order[0]
+                cells = st.load_cells[tr]
+                dd, _ = st.d_load(p, tr)
+                if p in cells:
+                    intents[bid] = ("go", {p}, HORIZON + 2, 0)
+                elif ready[tr] - dd > 4 and p in st.parking:
+                    intents[bid] = ("go", {p}, HORIZON + 2, 3)  # truck far away: wait off the corridor
+                else:
+                    intents[bid] = ("go", set(cells), max(2, ready[tr] - dd + 2), 0 if ready[tr] == 0 else 2)
+                continue
+            if p in st.parking:
+                intents[bid] = ("go", {p} | {n for n in st.nbrs[p] if n in st.parking}, HORIZON + 2, 4)
+            else:
+                intents[bid] = ("go", st.parking, HORIZON + 2, 4)
+
+        # 5. Prioritized planning: acting bots, then stuck bots, then by role.
+        # A bot that cannot get out of a higher-priority bot's way jumps to the
+        # front and planning restarts, so dead-end standoffs resolve.
+        movers = [bid for bid, intent in intents.items() if intent[0] == "go"]
+        order = sorted(
+            movers,
+            key=lambda bid: (
+                intents[bid][3] - min(self.stuck[bid], 12) / 3 + (self.rng.random() * 3 if self.stuck[bid] > 3 else 0),
+                bid,
+            ),
+        )
+        for _attempt in range(4):
+            acts, failed = self.plan_moves(bots, pos, intents, order, t0)
+            if failed is None or time.monotonic() - t0 > ROUND_BUDGET / 2:
+                break
+            order.remove(failed)
+            order.insert(0, failed)
+        elapsed = time.monotonic() - t0
+        if elapsed > 0.3:
+            log(f"round {state['round']}: slow decision {elapsed:.2f}s")
+        return [acts[b["id"]] for b in bots]
 
 
-for line in sys.stdin:
-    message = json.loads(line)
-    if message["type"] == "hello":
-        print(json.dumps({"type": "ready", "protocol_version": 1}), flush=True)
-    elif message["type"] == "game_state":
-        print(json.dumps({"round": message["round"], "actions": decide_actions(message)}), flush=True)
-    elif message["type"] == "game_over":
-        break
+def main() -> None:
+    brain = Brain()
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            log("could not parse input line")
+            continue
+        kind = message.get("type")
+        if kind == "hello":
+            print(json.dumps({"type": "ready", "protocol_version": 1}), flush=True)
+        elif kind == "game_state":
+            try:
+                actions = brain.decide(message)
+            except Exception as exc:  # never die mid-game; all bots wait instead
+                log(f"round {message.get('round')}: error {exc!r}")
+                brain.plans = {}
+                actions = []
+            print(json.dumps({"round": message["round"], "actions": actions}), flush=True)
+        elif kind in ("game_over", "game_end"):
+            log(f"{kind}: {json.dumps(message)}")
+            break
+
+
+if __name__ == "__main__":
+    main()
