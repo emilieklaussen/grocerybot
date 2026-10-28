@@ -6,18 +6,39 @@ Uses only the public game_state; keeps per-game memory between rounds.
 
 import heapq
 import json
+import os
 import random
 import sys
 import time
 from collections import Counter, deque
 from itertools import permutations
 
+
+
+def _tune(name, default):
+    """Tuning knob; GB_<NAME> in the environment overrides it for offline experiments."""
+    return type(default)(os.environ.get("GB_" + name, default))
+
+
 CAPACITY = 3
-HORIZON = 18
+HORIZON = _tune("HORIZON", 18)
 ROUND_BUDGET = 0.9  # seconds of planning before remaining bots just wait
-MAX_EXPANSIONS = 4000
-STAGE_MARGIN = 14  # head from staging to the bay this many rounds before the truck is back
-ROW_TAX = 0.5  # extra cost per bay-row cell passed through on the way elsewhere
+MAX_EXPANSIONS = _tune("EXPANSIONS", 4000)
+STAGE_MARGIN = _tune("MARGIN", 14)  # head from staging to the bay this many rounds before the truck is back
+STAGE_CELLS = _tune("STAGE_CELLS", 12)  # staging cells kept per truck
+ROW_TAX = _tune("ROW_TAX", 0.5)  # extra cost per bay-row cell passed through on the way elsewhere
+CLOSE_W = 0.0  # weight on delays at trucks a job would close (set per store below)
+FILL = 1.0  # add a pickup while the job's rate stays above FILL x the current rate
+
+
+def configure(bot_count: int) -> None:
+    """Per-store settings, keyed by fleet size (each store has a fixed fleet).
+    Tuned on the local simulator; see NOTES.md."""
+    global CLOSE_W, FILL
+    CLOSE_W = 1.0 if bot_count >= 10 else 0.0
+    FILL = 0.75 if bot_count == 1 else 1.0
+    CLOSE_W = _tune("CLOSE_W", CLOSE_W)
+    FILL = _tune("FILL", FILL)
 MOVES = {(0, -1): "move_up", (0, 1): "move_down", (-1, 0): "move_left", (1, 0): "move_right"}
 INF = float("inf")
 
@@ -64,7 +85,7 @@ class Store:
         for tid, cells in self.load_cells.items():
             dist = self.bfs(cells)
             ranked = sorted((c for c in self.parking if c in dist), key=lambda c: dist[c])
-            self.staging[tid] = set(ranked[:12])
+            self.staging[tid] = set(ranked[:STAGE_CELLS])
         self._dist: dict = {}
         self._dist_set: dict = {}
 
@@ -161,20 +182,32 @@ class Brain:
 
     # ---------- job assignment ----------
 
-    def route_time(self, pos, picks, load_trucks, ready):
-        """Rounds until the last load of a job; returns (time, truck visit order)."""
+    def route_time(self, pos, picks, load_trucks, ready, closing=()):
+        """Plan a job's stops. Returns (rounds until the last load, truck visit order, cost).
+
+        cost = rounds + CLOSE_W x delay at every truck in `closing` (trucks whose remaining
+        items are all spoken for). Delay is measured against heading straight to that truck
+        once its own items are on board, so detours that hold a full order back cost extra.
+        """
         st = self.store
         t, cur = 0, pos
-        for _item_id, _typ, _truck, cell in picks:
+        earliest = {}
+        for _item_id, _typ, truck, cell in picks:
             t += st.d(cur, cell) + 1
             cur = cell
+            if truck in closing:
+                dd, _ = st.d_load(cur, truck)
+                earliest[truck] = max(t + dd, ready[truck]) + 1
+        for truck in closing:
+            if truck not in earliest:
+                dd, _ = st.d_load(pos, truck)
+                earliest[truck] = max(dd, ready[truck]) + 1
         if not load_trucks:
-            return t, []
-        best, best_order = (INF, INF), None
-        arrivals = []
+            return t, [], t
+        best, best_order = (INF, INF, INF), None
         orders = permutations(load_trucks) if len(load_trucks) <= 3 else [tuple(load_trucks)]
         for order in orders:
-            tt, c = t, cur
+            tt, c, delay, arrivals = t, cur, 0, 0
             for tr in order:
                 dd, lc = st.d_load(c, tr)
                 if lc is None:
@@ -182,13 +215,14 @@ class Brain:
                     break
                 tt = max(tt + dd, ready[tr]) + 1
                 c = lc
-                arrivals.append(tt)
-            # Prefer the order that finishes soonest, then the one that serves early trucks first.
-            score = (tt, sum(arrivals))
-            arrivals = []
+                arrivals += tt
+                if tr in closing:
+                    delay += max(0, tt - earliest[tr])
+            # Cheapest overall, then the order that serves early trucks first.
+            score = (tt + CLOSE_W * delay, tt, arrivals)
             if score < best:
                 best, best_order = score, list(order)
-        return best[0], best_order
+        return best[1], best_order, best[0]
 
     def best_pick_cell(self, cur, typ, truck):
         st = self.store
@@ -205,13 +239,19 @@ class Brain:
         return best_choice
 
     def build_job(self, pos, held, free_cap, remaining, ready, unit_value):
-        """Greedy: keep adding pickups while the points-per-round rate improves."""
+        """Greedy: keep adding pickups while the points-per-round rate improves.
+
+        Arrivals at trucks the job would close are charged extra (CLOSE_W), so a bot
+        carrying an order's last item does not detour to other trucks first.
+        """
         picks = []
         value = sum(unit_value[t] * n for t, n in held.items())
         trucks = set(held)
-        time_now, _ = self.route_time(pos, picks, trucks, ready)
-        rate = value / time_now if value and time_now else 0.0
         rem = {t: Counter(c) for t, c in remaining.items()}
+        left = {t: sum(max(0, n) for n in c.values()) for t, c in rem.items()}
+        closing = {t for t in trucks if left.get(t, 0) == 0}
+        _tt, _, cost = self.route_time(pos, picks, trucks, ready, closing)
+        rate = value / cost if value and cost else 0.0
         for _ in range(free_cap):
             cur = picks[-1][3] if picks else pos
             best = None
@@ -223,18 +263,20 @@ class Brain:
                     if choice is None:
                         continue
                     cand = picks + [(choice[0], typ, tr, choice[1])]
-                    tt, _ = self.route_time(pos, cand, trucks | {tr}, ready)
+                    close = closing | {tr} if left[tr] == 1 else closing
+                    tt, _, cost = self.route_time(pos, cand, trucks | {tr}, ready, close)
                     if tt == INF:
                         continue
-                    r = (value + unit_value[tr]) / tt
+                    r = (value + unit_value[tr]) / cost
                     if best is None or r > best[0]:
-                        best = (r, cand, tr, typ)
-            if best is None or best[0] <= rate:
+                        best = (r, cand, tr, typ, close)
+            if best is None or best[0] <= rate * FILL:
                 break
-            rate, picks = best[0], best[1]
+            rate, picks, closing = max(rate, best[0]), best[1], best[4]
             trucks.add(best[2])
             value += unit_value[best[2]]
             rem[best[2]][best[3]] -= 1
+            left[best[2]] -= 1
         return rate, picks
 
     # ---------- movement ----------
@@ -345,6 +387,7 @@ class Brain:
         t0 = time.monotonic()
         if self.store is None or self.store.width != state["grid"]["width"]:
             self.store = Store(state)
+            configure(len(state["bots"]))
         st = self.store
         bots = sorted(state["bots"], key=lambda b: b["id"])
         pos = {b["id"]: tuple(b["position"]) for b in bots}
@@ -473,7 +516,8 @@ class Brain:
                     intents[bid] = ("go", set(st.access[plan[0][0]]), 2, 1)
                 continue
             if held[bid]:
-                _, order = self.route_time(p, [], set(held[bid]), ready)
+                closing = {t for t in held[bid] if sum(max(0, n) for n in remaining[t].values()) == 0}
+                _, order, _ = self.route_time(p, [], set(held[bid]), ready, closing)
                 tr = order[0]
                 cells = st.load_cells[tr]
                 dd, _ = st.d_load(p, tr)
