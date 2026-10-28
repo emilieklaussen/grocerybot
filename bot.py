@@ -145,7 +145,7 @@ class Brain:
     def __init__(self):
         self.store: Store | None = None
         self.plans: dict[int, list] = {}  # bot id -> list of [item_id, type, truck_id]
-        self.held_pref: dict[int, list] = {}  # bot id -> trucks its items were committed to
+        self.held_pref: dict[int, Counter] = {}  # bot id -> (item type, truck) commitments
         self.stuck: dict[int, int] = {}  # bot id -> rounds without progress
         self.starve: dict[int, int] = {}  # bot id -> rounds working on a task without a pickup/load
         self.last_seen: dict[int, tuple] = {}
@@ -369,19 +369,32 @@ class Brain:
         remaining = {t: Counter(c) for t, c in need.items()}
         unit_value = {t: 1 + 5 / sum(c.values()) for t, c in need.items()}
 
-        # 1. Commit carried items to trucks, earliest delivery first.
-        cands = []
+        # 1. Commit carried items to trucks. Last round's commitments stand while
+        # still needed (stops bots flip-flopping); the rest go earliest-delivery first.
+        held = {b["id"]: Counter() for b in bots}
+        commit = {}
+        loose = []
         for b in bots:
             bid = b["id"]
-            pref = self.held_pref.get(bid, [])
+            prev = Counter(self.held_pref.get(bid, Counter()))
+            mine = Counter()
             for idx, typ in enumerate(inv[bid]):
-                for tr in need:
-                    if need[tr][typ] > 0:
-                        dd, _ = st.d_load(pos[bid], tr)
-                        eta = max(dd, ready[tr]) - (2 if tr in pref else 0)
-                        cands.append((eta, bid, idx, tr, typ))
+                tr = next((t for (ty, t), n in prev.items() if ty == typ and n > 0 and remaining.get(t, Counter())[typ] > 0), None)
+                if tr is None:
+                    loose.append((bid, idx, typ))
+                    continue
+                prev[(typ, tr)] -= 1
+                remaining[tr][typ] -= 1
+                held[bid][tr] += 1
+                mine[(typ, tr)] += 1
+            commit[bid] = mine
+        cands = []
+        for bid, idx, typ in loose:
+            for tr in need:
+                if need[tr][typ] > 0:
+                    dd, _ = st.d_load(pos[bid], tr)
+                    cands.append((max(dd, ready[tr]), bid, idx, tr, typ))
         cands.sort()
-        held = {b["id"]: Counter() for b in bots}
         used = set()
         for _eta, bid, idx, tr, typ in cands:
             if (bid, idx) in used or remaining[tr][typ] <= 0:
@@ -389,7 +402,8 @@ class Brain:
             used.add((bid, idx))
             remaining[tr][typ] -= 1
             held[bid][tr] += 1
-        self.held_pref = {bid: list(c) for bid, c in held.items()}
+            commit[bid][(typ, tr)] += 1
+        self.held_pref = commit
 
         # 2. Keep still-valid planned pickups.
         for b in bots:
