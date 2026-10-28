@@ -22,8 +22,13 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | 2026-10-28 | Hard | `338a8e0` | **228** | 24 | 108 | Run id `aaced548-396f-49d6-9bd7-50b42e325ef9` |
 | 2026-10-28 | Medium | `338a8e0` | **186** | 20 | 86 | Run id `22304611-5356-40ab-898b-9782e4344e80` |
 | 2026-10-28 | Easy | `338a8e0` | **147** | 17 | 62 | Run id `eb3423f4-f208-4e0a-b24e-ce596d8b26cf` |
+| 2026-10-28 | Nightmare | `338a8e0` | **559** | 52 | 299 | Run id `e3fbac76-098f-46d8-ad95-083f810c3e49` |
+| 2026-10-28 | Expert | `338a8e0` | **229** | 22 | 119 | Run id `56934ac6-598c-4f28-b319-a88d98d81eec` |
+| 2026-10-28 | Hard | `338a8e0` | **211** | 23 | 96 | Run id `2085f338-5e93-4e35-abf7-135a142661f0` |
+| 2026-10-28 | Medium | `338a8e0` | **190** | 20 | 90 | Run id `6c155cfb-5fcd-47df-93b3-23d347cb4b08` |
+| 2026-10-28 | Easy | `338a8e0` | **170** | 20 | 70 | Run id `f7e5eaff-2bfa-4c92-beaa-0c2dd85de19c` |
 
-Best per store: Easy 147 · Medium 203 · Hard 240 · Expert 229 · Nightmare 570. Total 1389 (rank #122 after game 15).
+Best per store: Easy 170 · Medium 203 · Hard 240 · Expert 229 · Nightmare 570. Total 1412 (rank #121).
 
 ## Offline benchmarks
 
