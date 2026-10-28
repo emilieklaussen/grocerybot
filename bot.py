@@ -16,6 +16,7 @@ CAPACITY = 3
 HORIZON = 18
 ROUND_BUDGET = 0.9  # seconds of planning before remaining bots just wait
 MAX_EXPANSIONS = 4000
+STAGE_MARGIN = 14  # head from staging to the bay this many rounds before the truck is back
 ROW_TAX = 0.5  # extra cost per bay-row cell passed through on the way elsewhere
 MOVES = {(0, -1): "move_up", (0, 1): "move_down", (-1, 0): "move_left", (1, 0): "move_right"}
 INF = float("inf")
@@ -478,7 +479,7 @@ class Brain:
                 dd, _ = st.d_load(p, tr)
                 if p in cells:
                     intents[bid] = ("go", {p}, HORIZON + 2, 0)
-                elif ready[tr] - dd > 4:
+                elif ready[tr] - dd > STAGE_MARGIN:
                     # Truck still away: wait at a staging cell off the corridor.
                     goals = {p} if p in st.staging[tr] else st.staging[tr]
                     intents[bid] = ("go", goals, HORIZON + 2, 3)
