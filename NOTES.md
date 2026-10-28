@@ -8,8 +8,12 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | Date (UTC) | Store | Bot version | Score | Trucks | Items | Notes |
 |---|---|---|---|---|---|---|
 | 2026-10-28 | Easy | starter (`5793ba2`) | **145** | 17 | 60 | First game; rank #160 afterwards. Run id `5d6a5330-4af5-4479-a401-d95b01cbce02` |
+| 2026-10-28 | Medium | `a67cf37` | **201** | 22 | 91 | Run id `f4f56021-2ae7-421c-bf05-2ff96cb2ad51` (offline mean 195.5) |
+| 2026-10-28 | Hard | `a67cf37` | **203** | 22 | 93 | Run id `f8521d4d-a249-4693-a352-f9c8c2ab7de4` (offline mean 230.3) |
+| 2026-10-28 | Expert | `a67cf37` | **228** | 22 | 118 | Run id `c72c88cb-8470-4345-9078-d101a5a01a13` (offline mean 227.3) |
+| 2026-10-28 | Nightmare | `a67cf37` | **518** | 49 | 273 | Run id `f8e0db35-dd10-48eb-bb6c-4a275c667a89` (offline mean 534.5); rank #128 afterwards |
 
-Best per store: Easy 145 · Medium – · Hard – · Expert – · Nightmare –. Total 145.
+Best per store: Easy 145 · Medium 201 · Hard 203 · Expert 228 · Nightmare 518. Total 1295 (rank #128).
 
 ## Offline benchmarks
 
