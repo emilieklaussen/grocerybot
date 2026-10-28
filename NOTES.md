@@ -74,3 +74,81 @@ Per-round decision time (Nightmare): ~7 ms mean, ~105 ms worst. Limit: 2 s per r
 Analysis scripts are in `tools/`: a recorder wrapper that logs every
 `game_state`, plus freeze, docking-time and timing analysers. `bench2.sh` ran `standard-v1` and
 `evaluation-v1` in parallel via `grocerybot --json benchmark` and averaged `data.cases[].score` per store.
+
+## Long-term plan
+
+Current best (online): Easy 145 · Medium 201 · Hard 203 · Expert 228 · Nightmare 518 = **1295**.
+The leaderboard sums raw best scores, so a point is worth the same on every store. Most upside is
+on Nightmare/Expert (trucks docked ~70% of the time) and on Easy (no gain over starter yet).
+
+Rough ceilings if every truck were filled the moment it docked
+(rounds ÷ cycle time × trucks × (avg items + 5)): Easy ~250, Medium ~330, Hard ~520,
+Expert ~600, Nightmare ~1300. The ceilings ignore how far robots have to walk, but they show
+the bigger stores have the most room.
+
+### Phase 1 — Measure better (before more tuning)
+
+1. **Local simulator** in `tools/sim.py` that implements the published rules (PROTOCOL.md):
+   ID-order moves, spawn exemption, pickup adjacency, load rules, truck cycle with the documented
+   away-time ranges. Validate it by replaying recorded games (`~/.local/share/grocerybot/runs/`)
+   and checking positions and scores match round for round. Use it only for evaluation —
+   the bot itself must still use only the public state.
+2. **Many seeds**: with the simulator, run 50+ order/truck seeds per store so ±5-point
+   changes are detectable. The CLI suites give only 7 seeds per store; keep them as the
+   final check before an online game.
+3. **Regression gate**: `bench2.sh` must not drop any store by more than its noise band.
+   Record every experiment in this file (worked / did not work).
+
+### Phase 2 — Delivery speed on big stores (largest expected gain)
+
+1. **Load-cell scheduling**: book each truck's 3 load cells in time slots, so robots arrive in
+   order instead of crowding row 1. Order the queue so the robot that completes the order goes
+   last, and every robot leaves the cell right after loading.
+2. **Completion-time assignment**: replace the per-robot points-per-round greedy with
+   insertion that minimises each truck's finish time. A unit goes to the robot that delivers it
+   earliest, counting the delay it adds to that robot's other units. Prefer finishing nearly
+   complete trucks.
+3. **Better collision resolution**: try PIBT (priority inheritance with backtracking) or
+   LaCAM-style one-step planning instead of windowed A* with restarts. These are built for many
+   agents in narrow corridors. Keep the ID-order move rule exact.
+4. **Traffic rules**: one-way aisles/lanes per store (fixed layouts make this cheap to
+   hand-tune), plus the bay-row tax per store.
+5. **Smarter waiting**: robots waiting for a truck that is still away take the nearest free cell
+   that blocks nobody, which could be in an aisle, and avoid the bay row until their slot.
+
+### Phase 3 — Small stores
+
+1. **Easy (1 robot)**: exact or beam search over sequences of stops (pick type X / load truck T)
+   across both trucks' known orders, including orders visible while a truck is away. Target
+   ~180+.
+2. **Medium (3 robots)**: the same search per robot inside the Phase 2 assignment, plus
+   avoiding conflicts on the shared row.
+3. **Speculative picks**: an idle robot with an empty inventory picks common item types for
+   orders not yet announced. Test carefully: items can't be dropped.
+
+### Phase 4 — Tuning and robustness
+
+1. Per-store parameters (`HORIZON`, `ROW_TAX`, `STAGE_MARGIN`, staging set size, job size)
+   tuned on simulator seeds, then confirmed on the CLI suites.
+2. Keep each round under ~0.2 s for network margin (now ~7 ms on Nightmare), so heavier
+   search is affordable.
+3. Fuzz the bot against odd states (missing order, `null` orders, truck `leaving`) so it never
+   crashes or times out.
+
+### Phase 5 — Using online games
+
+- Ranked games use private scenarios. The leaderboard keeps the best game, so after a real
+  improvement, play each affected store a few times (scores vary ±30 by seed on Nightmare).
+  Stay well within 50/day and only replay after a measured improvement.
+- Log every online game in the table above with the commit it ran.
+
+### Network domains that would help
+
+| Domain | Why |
+|---|---|
+| `grocerybot.no` | Already allowed: CLI, games, rules |
+| `github.com`, `api.github.com` | Already working: push this repo |
+| `pypi.org`, `files.pythonhosted.org` | Default-allowed: e.g. `numpy` for faster distance tables if needed (would also need installing wherever the bot runs) |
+| `arxiv.org` | Papers on multi-agent path finding (PIBT, LaCAM, windowed hierarchical cooperative A* (WHCA*), MAPF with pickup and delivery) |
+| `movingai.com` | MAPF benchmark maps and references |
+| `raw.githubusercontent.com` | Read reference implementations of PIBT/LaCAM (ideas only; no code copied without a compatible license) |
