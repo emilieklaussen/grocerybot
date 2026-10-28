@@ -32,6 +32,34 @@ Measure with the helper script described below, or with
 
 Per-round decision time (Nightmare): ~7 ms mean, ~105 ms worst. Limit: 2 s per round, 5 min per game.
 
+### Local simulator (`tools/sim.py`, Phase 1)
+
+Validated by replaying all 5 recorded online games (recorded actions in, states compared):
+**0 mismatches over 1,695 rounds**, and all five final scores reproduce exactly (145, 201, 203, 228, 518).
+Orders: size uniform in the documented range, types uniform over the store's products (matches
+recorded frequencies). Trip time uniform in the documented range; `rounds_until_back` on leaving = trip + 2.
+
+```bash
+python3 tools/sim.py validate ~/.local/share/grocerybot/runs/*.jsonl
+```
+```bash
+python3 tools/sim.py run --seeds 1-50 --jobs 4
+```
+
+50-seed baseline for `a67cf37` (95% interval on the mean ≈ 2 × standard error):
+
+| Store | Mean | SD | ±95% | Min | Max | Worst reply |
+|---|---|---|---|---|---|---|
+| Easy | 144.0 | 7.4 | 2.1 | 125 | 156 | 3 ms |
+| Medium | 196.9 | 11.8 | 3.3 | 168 | 219 | 7 ms |
+| Hard | 218.6 | 12.8 | 3.6 | 180 | 253 | 21 ms |
+| Expert | 217.6 | 10.9 | 3.1 | 189 | 240 | 71 ms |
+| Nightmare | 529.2 | 22.8 | 6.4 | 475 | 588 | 153 ms |
+| **Sum** | **1306.4** | | | | | |
+
+A change counts as real when it moves a store's 50-seed mean by more than about twice the ±95% figure.
+50 seeds × 5 stores takes ~95 s on 4 cores.
+
 ## What worked
 
 | Change | Effect |
