@@ -53,6 +53,12 @@ class Store:
         load_rows = {c[1] for c in self.all_load_cells}
         near = load_rows | {y + 1 for y in load_rows} | {y - 1 for y in load_rows}
         self.parking = {c for c in self.walk if c[1] not in near} or set(self.walk)
+        # Staging: the parking cells closest to each truck's load cells.
+        self.staging = {}
+        for tid, cells in self.load_cells.items():
+            dist = self.bfs(cells)
+            ranked = sorted((c for c in self.parking if c in dist), key=lambda c: dist[c])
+            self.staging[tid] = set(ranked[:12])
         self._dist: dict = {}
         self._dist_set: dict = {}
 
@@ -141,6 +147,7 @@ class Brain:
         self.plans: dict[int, list] = {}  # bot id -> list of [item_id, type, truck_id]
         self.held_pref: dict[int, list] = {}  # bot id -> trucks its items were committed to
         self.stuck: dict[int, int] = {}  # bot id -> rounds without progress
+        self.starve: dict[int, int] = {}  # bot id -> rounds working on a task without a pickup/load
         self.last_seen: dict[int, tuple] = {}
         self.rng = random.Random(7)
         self.history: dict[int, deque] = {}
@@ -157,7 +164,8 @@ class Brain:
             cur = cell
         if not load_trucks:
             return t, []
-        best, best_order = INF, None
+        best, best_order = (INF, INF), None
+        arrivals = []
         orders = permutations(load_trucks) if len(load_trucks) <= 3 else [tuple(load_trucks)]
         for order in orders:
             tt, c = t, cur
@@ -168,9 +176,13 @@ class Brain:
                     break
                 tt = max(tt + dd, ready[tr]) + 1
                 c = lc
-            if tt < best:
-                best, best_order = tt, list(order)
-        return best, best_order
+                arrivals.append(tt)
+            # Prefer the order that finishes soonest, then the one that serves early trucks first.
+            score = (tt, sum(arrivals))
+            arrivals = []
+            if score < best:
+                best, best_order = score, list(order)
+        return best[0], best_order
 
     def best_pick_cell(self, cur, typ, truck):
         st = self.store
@@ -335,6 +347,8 @@ class Brain:
             bid = b["id"]
             hist = self.history.setdefault(bid, deque(maxlen=6))
             prev_inv = self.last_seen.get(bid)
+            if prev_inv != tuple(inv[bid]):
+                self.starve[bid] = 0
             if prev_inv != tuple(inv[bid]) or pos[bid] not in hist:
                 self.stuck[bid] = 0
             else:
@@ -442,8 +456,10 @@ class Brain:
                 dd, _ = st.d_load(p, tr)
                 if p in cells:
                     intents[bid] = ("go", {p}, HORIZON + 2, 0)
-                elif ready[tr] - dd > 4 and p in st.parking:
-                    intents[bid] = ("go", {p}, HORIZON + 2, 3)  # truck far away: wait off the corridor
+                elif ready[tr] - dd > 4:
+                    # Truck still away: wait at a staging cell off the corridor.
+                    goals = {p} if p in st.staging[tr] else st.staging[tr]
+                    intents[bid] = ("go", goals, HORIZON + 2, 3)
                 else:
                     intents[bid] = ("go", set(cells), max(2, ready[tr] - dd + 2), 0 if ready[tr] == 0 else 2)
                 continue
@@ -456,13 +472,17 @@ class Brain:
         # A bot that cannot get out of a higher-priority bot's way jumps to the
         # front and planning restarts, so dead-end standoffs resolve.
         movers = [bid for bid, intent in intents.items() if intent[0] == "go"]
-        order = sorted(
-            movers,
-            key=lambda bid: (
-                intents[bid][3] - min(self.stuck[bid], 12) / 3 + (self.rng.random() * 3 if self.stuck[bid] > 3 else 0),
-                bid,
-            ),
-        )
+        for bid in movers:
+            if intents[bid][3] <= 1:
+                self.starve[bid] = self.starve.get(bid, 0) + 1
+
+        def priority(bid):
+            _, goals, _hold, rank = intents[bid]
+            jitter = self.rng.random() * 3 if self.stuck[bid] > 3 else 0
+            togo = st.dist_to_set(frozenset(goals)).get(pos[bid], INF) if rank <= 1 else 0
+            return (rank - min(self.stuck[bid], 12) / 3 - self.starve.get(bid, 0) / 4 + jitter, togo, bid)
+
+        order = sorted(movers, key=priority)
         for _attempt in range(4):
             acts, failed = self.plan_moves(bots, pos, intents, order, t0)
             if failed is None or time.monotonic() - t0 > ROUND_BUDGET / 2:
