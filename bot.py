@@ -16,6 +16,7 @@ CAPACITY = 3
 HORIZON = 18
 ROUND_BUDGET = 0.9  # seconds of planning before remaining bots just wait
 MAX_EXPANSIONS = 4000
+ROW_TAX = 0.5  # extra cost per bay-row cell passed through on the way elsewhere
 MOVES = {(0, -1): "move_up", (0, 1): "move_down", (-1, 0): "move_left", (1, 0): "move_right"}
 INF = float("inf")
 
@@ -52,7 +53,11 @@ class Store:
         # Parking keeps idle bots off the bay row and the row in front of it.
         load_rows = {c[1] for c in self.all_load_cells}
         near = load_rows | {y + 1 for y in load_rows} | {y - 1 for y in load_rows}
-        self.parking = {c for c in self.walk if c[1] not in near} or set(self.walk)
+        access_cells = {c for cells in self.access.values() for c in cells}
+        self.parking = {c for c in self.walk if c[1] not in near and c not in access_cells}
+        if len(self.parking) < len(state["bots"]) + 4:
+            self.parking = {c for c in self.walk if c[1] not in near} or set(self.walk)
+        self.load_row = {c for c in self.walk if c[1] in load_rows}
         # Staging: the parking cells closest to each truck's load cells.
         self.staging = {}
         for tid, cells in self.load_cells.items():
@@ -244,6 +249,7 @@ class Brain:
         hmap = st.dist_to_set(frozenset(goals))
         if start not in hmap:
             return None
+        load_row = st.load_row
 
         def can_hold(c, t):
             return all(res.can_be(me, c, k) for k in range(t + 1, min(t + hold, horizon + 2) + 1))
@@ -275,6 +281,8 @@ class Brain:
                 # Waiting now costs a little more than waiting later; otherwise a
                 # bot that must make way plans to leave "next round" every round.
                 cost = 1.0 + 0.02 * (horizon - t) if n == c else 1.0
+                if n in load_row and n not in goals:
+                    cost += ROW_TAX  # keep through-traffic off the bay row
                 if n != c:
                     if not res.can_arrive(me, n, nt):
                         continue
