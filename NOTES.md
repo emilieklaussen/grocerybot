@@ -213,6 +213,33 @@ Hard −1.2 ± 15.0, **Expert +28.8 ± 8.2**, Nightmare +19.6 ± 23.2. Larger as
 - **Tried from these ideas:** multi-bot sequential lookahead for Medium (≈ regret assigner, no gain),
   busy-time weight in the assigner objective (Medium +10 ± 15, Hard −3…−14: not used).
 
+## Next plans (updated 2026-10-29)
+
+Ordered by expected gain per hour, based on the measurements above.
+
+1. **Multiagent rollout for Medium/Hard** (robot-throughput-bound stores). Bertsekas,
+   *Multiagent Rollout Algorithms and Reinforcement Learning* (2020; constrained version
+   arXiv:2002.07407) and Garces, Bhattacharya, Bertsekas, Gil, arXiv:2211.14983 / 2311.01534
+   (rollout for vehicles serving stochastic requests). Plan: a fast abstract model inside the
+   bot (shortest-path travel times, no collisions, documented order/trip distributions), a cheap
+   base policy (regret insertion without LNS), then one-robot-at-a-time rollout over the top-K
+   candidate next jobs with a 30–40 round horizon and a few sampled futures. The rollout
+   guarantee (no worse than the base policy) makes it safe to try. Needs per-round time checks.
+2. **LNS operators in the assigner**: destroy group size 5 and "destroy worst" (Chen et al.,
+   arXiv:2110.14891, report both beat smaller random groups). Test in progress.
+3. **Joint batching + routing with congestion**: iterated local search from the order-picking
+   literature (integrated batching, routing and picker scheduling, EJOR 2019,
+   DOI 10.1016/j.ejor.2019.03.012; Torrealba-González et al., joint batching and routing with
+   congestion, HAL hal-03595306). Idea: penalise routes that share 1-wide aisles at the same time.
+4. **Bay approach on Nightmare**: carriers reach the bay row late (to-truck legs 1.4–1.5× shortest path).
+   Try reserving load cells per carrier (time-slot booking) and letting the robot that completes
+   an order go first.
+5. **Easy planner**: depth 6 with pruning, speculative picks when the next order is not yet shown.
+6. **Per-store tuning** of HORIZON, ROW_TAX, STAGE_MARGIN, ARRIVAL_W, NEAREST on 30+ simulator
+   seeds (the rules and layouts are fixed, so per-store settings are legitimate).
+7. **Ranked games**: the leaderboard keeps each store's best, so after any confirmed improvement play
+   that store several times (Nightmare varies by about ±30 per game).
+
 ## What worked
 
 | Change | Effect |
