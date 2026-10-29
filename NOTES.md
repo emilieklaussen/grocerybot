@@ -280,7 +280,12 @@ So the loss is in the **last few metres and the last unit**, not in picking.
 
 Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships.
 
-1. ⬜ **Dwell-time breakdown tool** (`tools/dwell.py`): for every order, split D into
+1. ✅ DONE **Dwell-time breakdown tool** (`tools/dwell.py`). Nightmare seeds 1–3 (scores 661/583/619):
+   docked median 23, mean 29.3 rounds. Rounds charged to the slowest cause: **travel 41.7%**,
+   blocked 19.6%, elsewhere 19.3%, picking 13.8%, at bay 3.3%, unassigned 2.4%.
+   → carriers are not at the bay when trucks dock (step 2), get stuck (step 6), or serve
+   another stop first (step 3).
+   Original description: **Dwell-time breakdown tool** (`tools/dwell.py`): for every order, split D into
    (a) carriers' travel after docking, (b) carriers busy with other trucks first, (c) blocked/
    waiting in traffic, (d) unit not yet picked. Gives the target for steps 2–5.
 2. ⬜ **Arrive at docking, not after it.** Carriers aim to *be on a load cell or within 1–2
