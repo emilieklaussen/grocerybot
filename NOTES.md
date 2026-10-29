@@ -288,7 +288,10 @@ Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships
    Original description: **Dwell-time breakdown tool** (`tools/dwell.py`): for every order, split D into
    (a) carriers' travel after docking, (b) carriers busy with other trucks first, (c) blocked/
    waiting in traffic, (d) unit not yet picked. Gives the target for steps 2–5.
-2. ⬜ **Arrive at docking, not after it.** Carriers aim to *be on a load cell or within 1–2
+2. ⏳ IN PROGRESS **Arrive at docking, not after it.** First test (bay buffer = off-row cells within
+   3 steps of the load cells; step onto a load cell when ready ≤ distance + 2), seeds 501–516:
+   **+10.5 ± 9.5** (633.0 → 643.5). Lead 5: −7.1 ± 11.1; radius 2: −5.2 ± 14.6. Confirming on 517–532.
+   Original description: **Arrive at docking, not after it.** Carriers aim to *be on a load cell or within 1–2
    cells of the bay* exactly when the truck docks. Today staging cells are parking cells,
    which on Nightmare are ≥ 8 cells from the bays (aisle cells are excluded as shelf access).
    Plan: a per-truck "bay buffer" of cells within 3 steps of the load cells (aisle mouths,
