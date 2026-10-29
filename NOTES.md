@@ -299,7 +299,8 @@ Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships
    ~1.47× longer. Congestion-scaled travel times in the assigner (`TRAVEL_SCALE`, 32 seeds):
    1.3 → +3.7 ± 9.8, 1.6 → +0.5 ± 10.1 (noise). Next: weight on *uncapped* arrival time
    (`SLACK_W`) — for trucks still away the objective caps arrival at the return time, so
-   "early" and "just in time" look equal and pickups drift late.
+   "early" and "just in time" look equal and pickups drift late. 32 seeds: SLACK_W 0.5 → +3.2 ± 10.3,
+   **2 → +10.0 ± 12.6** (rising with the weight; testing 5 and 2 + bay buffer).
    Original description: **Arrive at docking, not after it.** Carriers aim to *be on a load cell or within 1–2
    cells of the bay* exactly when the truck docks. Today staging cells are parking cells,
    which on Nightmare are ≥ 8 cells from the bays (aisle cells are excluded as shelf access).
