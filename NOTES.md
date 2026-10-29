@@ -71,8 +71,14 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | 2026-10-29 14:05 | Medium | `12ae0a7` | **218** | 24 | 98 | Run id `441e1a8e-3b0c-449f-ae6e-c3d936a4aeec` |
 | 2026-10-29 14:09 | Easy | `12ae0a7` | **188** | 22 | 78 | Run id `c0ef3ea7-6440-4f3f-98cc-dfa4134a23fa` |
 | 2026-10-29 14:14 | Nightmare | `12ae0a7` | **624** | 59 | 329 | Run id `b4d6921e-dc67-4c9d-8c06-e70aad849b1b` |
+| 2026-10-29 14:18 | Expert | `be494ea` | **275** | 27 | 140 | Run id `ef665441-0cca-4a27-843b-4a26740d65c2` |
+| 2026-10-29 14:22 | Hard | `337650a` | **261** | 28 | 121 | Run id `9779d5b4-20cb-47d8-a037-e3bd69dba015` |
+| 2026-10-29 14:26 | Medium | `337650a` | **233** | 25 | 108 | Run id `fb67f0d6-335e-4a85-9781-7ea9a0a74de2` |
+| 2026-10-29 14:31 | Nightmare | `337650a` | **618** | 59 | 323 | Run id `33a8fbf1-d869-41bc-aefd-6a12da38e57f` |
+| 2026-10-29 14:35 | Expert | `337650a` | **280** | 28 | 140 | Run id `6f424337-adea-425a-b4d5-750350222ede` |
+| 2026-10-29 14:39 | Hard | `337650a` | **257** | 29 | 112 | Run id `463084be-1cdd-46dd-aa6f-087022b9f437` |
 
-Best per store (2026-10-29 14:15 UTC): Easy 188 · Medium 245 · Hard 266 · Expert 279 · Nightmare 663 | total 1641 | rank 101.
+Best per store (2026-10-29, end of day): Easy 188 · Medium 245 · Hard 266 · Expert 280 · Nightmare 663 | total **1642** | rank #101. Daily allowance used (50/50).
 
 Leaderboard #1 per store on 2026-10-29: Easy 216 · Medium 348 · Hard 354 · Expert 389 · Nightmare 1020 (overall #1: 2308). Gap to #1 overall: 785.
 
@@ -255,7 +261,7 @@ Hard −1.2 ± 15.0, **Expert +28.8 ± 8.2**, Nightmare +19.6 ± 23.2. Larger as
 
 Enabled today (all paired-tested in `tools/sim.py`): regret-insertion assignment
 (Chen et al. 2021), stop-insertion routes, Easy lookahead planner, central parking on
-Expert/Nightmare (Ichoua et al. 2006). Ranked total went 1412 → 1641 (rank #122 → #101).
+Expert/Nightmare (Ichoua et al. 2006). Ranked total went 1412 → 1642 (rank #122 → #101).
 Rejected today: PIBT, guidance-graph lanes, anticipatory stocking, multi-bot lookahead,
 busy-time weight, LNS destroy-5 / destroy-worst, load-cell booking, ready-cap, weaker
 warm start, NEAREST 4/10, ARRIVAL_W 0.03/0.3, ROW_TAX 0.25/1.0, STAGE_MARGIN 20,
