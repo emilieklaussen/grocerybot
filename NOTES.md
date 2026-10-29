@@ -151,6 +151,30 @@ thinking per 500-round Nightmare game (limit 5 min).
 jobs by a wide margin. Earlier "spread work across more bots" experiments failed because
 they changed job sizes blindly; this one decides who carries what from the objective.
 
+### Easy: exact lookahead planner (2026-10-29) — **enabled**
+
+`SoloPlanner` in `bot.py`: depth-5 search over stop sequences (pick a type at a specific
+shelf-side cell, or load at a truck) using every truck's known order, scored by points per
+round. Key layout fact: cells in Easy's middle aisle reach two products at once and are 3
+steps from a bay, so short pick-pick-pick-load loops dominate (theoretical ~215, = leaderboard #1).
+Paired, seeds 1–12: **151.1 → 181.6 (+30.5 ± 5.9)**. ~60 ms per round.
+
+### Anticipatory stocking (2026-10-29) — not used
+
+Idea from Bent & Van Hentenryck, *Scenario-Based Planning for Partially Dynamic Vehicle Routing
+with Stochastic Customers*, Operations Research 52(6), 2004, and Ghiani, Manni, Quaranta, Triki,
+*Anticipatory Algorithms for Same-Day Courier Dispatching*, Transportation Research E 45(1), 2009:
+use the known demand distribution (item types are uniform) to pre-position stock with idle bots.
+Paired, seeds 301–312:
+
+| STOCK / per type | Hard | Expert | Nightmare |
+|---|---|---|---|
+| 1 / 1 | −6.9 ± 8.1 | +7.6 ± 10.1 | −5.5 ± 17.6 |
+| 2 / 1 | **−9.4 ± 6.7** | +3.8 ± 4.9 | −9.9 ± 10.1 |
+| 2 / 2 | −8.2 ± 9.7 | +5.1 ± 5.8 | **−26.4 ± 10.1** |
+
+Stocked bots lose capacity and crowd the area near the bays. Off (`STOCK = 0`).
+
 ## What worked
 
 | Change | Effect |
@@ -164,6 +188,7 @@ they changed job sizes blindly; this one decides who carries what from the objec
 | Sticky carried-item commitments | Sum 1210 → 1249 (Nightmare +33) |
 | Parking excludes shelf-access cells; +0.5 cost on bay-row cells passed through | Sum 1249 → 1309 |
 | Closing-aware jobs (`338a8e0`): charge delay in reaching a truck whose remaining items are all claimed (Expert/Nightmare), fuller bundles on Easy (`FILL` 0.75) | Simulator 50 seeds: +22.2 sum (Easy +4.3, Expert +4.8, Nightmare +13.1); held-out seeds 51–100: +21.8 |
+| Easy lookahead planner (SoloPlanner) | Easy +30.5 ± 5.9 (12 seeds) |
 | Regret-insertion assignment + LNS (arXiv:2110.14891), truck completion-time objective | Held-out: Medium +18, Hard +34, Expert +33, Nightmare +81 |
 | Leave staging when `ready - distance ≤ 14` (was 4) | Sum 1309 → 1331.5; 25 and 99 gave 1327.8 |
 
@@ -181,6 +206,7 @@ they changed job sizes blindly; this one decides who carries what from the objec
 | Longer A* horizon (26), more staging cells, more expansions | No change or slightly worse | Not the bottleneck |
 | PIBT one-step mover (arXiv:1901.11282) | Nightmare 24, Expert 76 (4 seeds) | Can't plan around opposing traffic on 1-wide bay row |
 | Guidance-graph lanes (arXiv:2402.01446) | −17…+3 per store, mostly noise | Traffic isn't the bottleneck here |
+| Anticipatory stocking by idle bots | Hard −7…−9, Nightmare −5…−26 | Uses capacity, crowds bays |
 | Bay-row tax 1.0 | Sum 1299 (Nightmare 528, but one Hard game 151) | 0.5 is safer across stores |
 | Bots waiting on load cells of away trucks | Blocked the top corridor | Replaced by staging cells |
 

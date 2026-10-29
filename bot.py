@@ -34,6 +34,7 @@ GUIDE_FLIP = _tune("GUIDE_FLIP", 0)
 MOVER = _tune("MOVER", "astar")  # "astar" (windowed space-time A*) or "pibt"
 ASSIGN = _tune("ASSIGN", "regret")  # "regret" (RegretAssigner) or "rate" (greedy points-per-round jobs)
 ASSIGN_BUDGET = _tune("ASSIGN_BUDGET", 0.15)  # seconds per round for regret insertion + LNS
+SOLO = _tune("SOLO", 1)  # exact lookahead planner on one-bot stores
 STOCK = _tune("STOCK", 0)  # max stocked items per idle bot (0 = off)
 STOCK_PER_TYPE = _tune("STOCK_PER_TYPE", 1)  # fleet-wide stock target per item type
 REGRET_MIN_BOTS = _tune("REGRET_MIN_BOTS", 3)  # Easy (1 bot) keeps the rate assigner: no gain there
@@ -417,6 +418,76 @@ class RegretAssigner:
         return {b: [[p[2], p[0], p[1]] for p in picks] for b, picks in self.plans.items()}
 
 
+class SoloPlanner:
+    """Exact lookahead for a one-bot store (Easy).
+
+    Depth-first search over the next few stops (pick an item type at a specific shelf-side
+    cell, or load at a truck), using the known orders of every truck, including orders shown
+    while a truck is away. Each sequence is scored by points per round. Shelf-side cells
+    that reach two products at once (e.g. Easy's middle aisle) are first-class choices.
+    The first stop of the best sequence is executed; the search is redone every round.
+    """
+
+    DEPTH = 5
+    CELLS_PER_TYPE = 3
+
+    def __init__(self, store):
+        self.st = store
+        # cell -> {type: item_id} reachable from that cell
+        self.reach = {}
+        for item_id, cells in store.access.items():
+            typ = next(t for t, ids in store.items_by_type.items() if item_id in ids)
+            for c in cells:
+                self.reach.setdefault(c, {})[typ] = item_id
+
+    def plan(self, pos, inv, need, ready, docked):
+        st = self.st
+        best = [(-1.0, None)]
+        trucks = list(need)
+
+        def rec(cur, t, inv, need, points, depth, first):
+            if t > 0 and points > 0:
+                rate = points / t
+                if rate > best[0][0]:
+                    best[0] = (rate, first)
+            if depth == 0:
+                return
+            wanted = Counter()
+            for tr in trucks:
+                wanted |= need[tr]
+            wanted -= Counter(inv)
+            # Load stops.
+            for tr in trucks:
+                hit = Counter(inv) & need[tr]
+                if not hit:
+                    continue
+                dd, lc = st.d_load(cur, tr)
+                if lc is None:
+                    continue
+                arrive = max(t + dd, ready[tr]) + 1
+                n = sum(hit.values())
+                left = need[tr] - hit
+                gain = n + (5 if not left else 0)
+                new_inv = list((Counter(inv) - hit).elements())
+                new_need = dict(need)
+                new_need[tr] = left
+                rec(lc, arrive, new_inv, new_need, points + gain, depth - 1, first or ("L", tr, lc))
+            # Pick stops.
+            if len(inv) < CAPACITY:
+                dist = st.dist_from(cur)
+                for typ in wanted:
+                    cells = sorted((c for c, m in self.reach.items() if typ in m), key=lambda c: dist.get(c, INF))
+                    for c in cells[: self.CELLS_PER_TYPE]:
+                        dd = dist.get(c, INF)
+                        if dd == INF:
+                            continue
+                        rec(c, t + dd + 1, inv + [typ], need, points, depth - 1,
+                            first or ("P", typ, self.reach[c][typ], c))
+
+        rec(pos, 0, list(inv), {tr: Counter(n) for tr, n in need.items()}, 0, self.DEPTH, None)
+        return best[0][1]
+
+
 class Brain:
     def __init__(self):
         self.store: Store | None = None
@@ -426,6 +497,7 @@ class Brain:
         self.starve: dict[int, int] = {}  # bot id -> rounds working on a task without a pickup/load
         self.last_seen: dict[int, tuple] = {}
         self.rng = random.Random(7)
+        self.solo_planner = None
         self.stock_target: dict[int, tuple] = {}  # bot id -> (item id, type) being stocked
         self.history: dict[int, deque] = {}
         self.prev_pos: dict[int, tuple | None] = {}
@@ -638,6 +710,32 @@ class Brain:
             key = parent[key]
         return path[::-1]
 
+    def solo(self, state, b, need, ready, trucks):
+        st = self.store
+        if self.solo_planner is None:
+            self.solo_planner = SoloPlanner(st)
+        bid, p, inv = b["id"], tuple(b["position"]), list(b["inventory"])
+        docked = {t for t in need if trucks[t]["state"] == "docked"}
+        here = next((t for t, cells in st.load_cells.items() if p in cells), None)
+        if here in docked and Counter(inv) & need[here]:
+            return [{"bot": bid, "action": "load"}]
+        stop = self.solo_planner.plan(p, inv, need, ready, docked)
+        if stop is None:
+            goal = {p} if p in st.parking else st.parking
+        elif stop[0] == "P":
+            if p == stop[3]:
+                return [{"bot": bid, "action": "pick_up", "item_id": stop[2]}]
+            goal = {stop[3]}
+        else:
+            cells = set(st.load_cells[stop[1]])
+            if p in cells:
+                return [{"bot": bid, "action": "wait"}]
+            goal = {stop[2]}
+        dist = st.dist_to_set(frozenset(goal))
+        nxt = min(st.nbrs[p] + [p], key=lambda c: (dist.get(c, INF), c != p))
+        move = MOVES.get((nxt[0] - p[0], nxt[1] - p[1]))
+        return [{"bot": bid, "action": move or "wait"}]
+
     def plan_moves(self, bots, pos, intents, order, t0):
         """Plan movers in priority order. Returns (actions, first bot left in a conflict)."""
         st = self.store
@@ -793,6 +891,8 @@ class Brain:
             if n:
                 need[tr["id"]] = n
                 ready[tr["id"]] = 0 if tr["state"] == "docked" else tr["rounds_until_back"]
+        if SOLO and len(bots) == 1:
+            return self.solo(state, bots[0], need, ready, trucks)
         remaining = {t: Counter(c) for t, c in need.items()}
         unit_value = {t: 1 + 5 / sum(c.values()) for t, c in need.items()}
 
