@@ -27,8 +27,16 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | 2026-10-28 | Hard | `338a8e0` | **211** | 23 | 96 | Run id `2085f338-5e93-4e35-abf7-135a142661f0` |
 | 2026-10-28 | Medium | `338a8e0` | **190** | 20 | 90 | Run id `6c155cfb-5fcd-47df-93b3-23d347cb4b08` |
 | 2026-10-28 | Easy | `338a8e0` | **170** | 20 | 70 | Run id `f7e5eaff-2bfa-4c92-beaa-0c2dd85de19c` |
+| 2026-10-29 | Nightmare | `c026274` | – | – | – | Started, then interrupted when the play loop was stopped (attempt used, no result) |
+| 2026-10-29 | Easy | `c026274` | **144** | 17 | 59 | Run id `e81415f1-8edb-4342-b64d-b892525d9703` |
+| 2026-10-29 | Medium | `c026274` | **237** | 26 | 107 | Run id `bf03d3c5-37b9-498c-bb02-f6a84eea1b64` |
+| 2026-10-29 | Hard | `c026274` | **229** | 25 | 104 | Run id `be78ef51-596a-4e8b-971f-5de8f5b5b999` |
+| 2026-10-29 | Expert | `c026274` | **252** | 24 | 132 | Run id `b830e152-bb71-4f39-956b-4d1f5b6cabbb` |
+| 2026-10-29 | Nightmare | `c026274` | **624** | 58 | 334 | Run id `b16f1983-5036-452c-bf53-83b5b0e58927` |
 
-Best per store: Easy 170 · Medium 203 · Hard 240 · Expert 229 · Nightmare 570. Total 1412 (rank #121).
+Best per store: Easy 170 · Medium 237 · Hard 240 · Expert 252 · Nightmare 624. Total 1523 (rank #115).
+
+Leaderboard #1 per store on 2026-10-29: Easy 216 · Medium 348 · Hard 354 · Expert 389 · Nightmare 1020 (overall #1: 2308). Gap to #1 overall: 785.
 
 ## Offline benchmarks
 

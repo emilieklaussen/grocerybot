@@ -34,6 +34,8 @@ GUIDE_FLIP = _tune("GUIDE_FLIP", 0)
 MOVER = _tune("MOVER", "astar")  # "astar" (windowed space-time A*) or "pibt"
 ASSIGN = _tune("ASSIGN", "regret")  # "regret" (RegretAssigner) or "rate" (greedy points-per-round jobs)
 ASSIGN_BUDGET = _tune("ASSIGN_BUDGET", 0.15)  # seconds per round for regret insertion + LNS
+STOCK = _tune("STOCK", 0)  # max stocked items per idle bot (0 = off)
+STOCK_PER_TYPE = _tune("STOCK_PER_TYPE", 1)  # fleet-wide stock target per item type
 REGRET_MIN_BOTS = _tune("REGRET_MIN_BOTS", 3)  # Easy (1 bot) keeps the rate assigner: no gain there
 CLOSE_W = 0.0  # weight on delays at trucks a job would close (set per store below)
 FILL = 1.0  # add a pickup while the job's rate stays above FILL x the current rate
@@ -88,6 +90,10 @@ class Store:
         if len(self.parking) < len(state["bots"]) + 4:
             self.parking = {c for c in self.walk if c[1] not in near} or set(self.walk)
         self.load_row = {c for c in self.walk if c[1] in load_rows}
+        # Where stocked bots wait: the parking cells nearest any bay.
+        to_bays = self.bfs(list(self.all_load_cells))
+        ranked = sorted((c for c in self.parking if c in to_bays), key=lambda c: to_bays[c])
+        self.stock_park = set(ranked[: max(4, 2 * len(state["bots"]))])
         self.guide = self.build_guidance(load_rows)
         # Staging: the parking cells closest to each truck's load cells.
         self.staging = {}
@@ -420,6 +426,7 @@ class Brain:
         self.starve: dict[int, int] = {}  # bot id -> rounds working on a task without a pickup/load
         self.last_seen: dict[int, tuple] = {}
         self.rng = random.Random(7)
+        self.stock_target: dict[int, tuple] = {}  # bot id -> (item id, type) being stocked
         self.history: dict[int, deque] = {}
         self.prev_pos: dict[int, tuple | None] = {}
 
@@ -521,6 +528,43 @@ class Brain:
             rem[best[2]][best[3]] -= 1
             left[best[2]] -= 1
         return rate, picks
+
+    def stock_job(self, bid, p, inv, stock_count):
+        """Anticipatory stocking for idle bots (item, type) or None.
+
+        Idea from scenario-based / anticipatory dynamic vehicle routing (Bent & Van Hentenryck,
+        Operations Research 2004; Ghiani et al., Transportation Research E 2009): use the
+        known demand distribution to pre-position resources before requests arrive. Order item
+        types are uniform over the store's products, so idle bots keep a balanced stock of
+        types (at most STOCK per bot, STOCK_PER_TYPE fleet-wide) and wait near the bays; a new
+        order's items are then committed straight from that stock.
+        """
+        if not STOCK or len(inv[bid]) >= min(CAPACITY, STOCK):
+            self.stock_target.pop(bid, None)
+            return None
+        if bid in self.stock_target:
+            return self.stock_target[bid]
+        st = self.store
+        cap = STOCK_PER_TYPE
+        options = [t for t in st.items_by_type if stock_count[t] < cap]
+        if not options:
+            return None
+        low = min(stock_count[t] for t in options)
+        dist = st.dist_from(p)
+        best = None
+        for typ in options:
+            if stock_count[typ] != low:
+                continue
+            for item_id in st.items_by_type[typ]:
+                for cell in st.access[item_id]:
+                    d = dist.get(cell, INF) + 0.5 * st.dist_to_set(frozenset(st.all_load_cells)).get(cell, INF)
+                    if best is None or d < best[0]:
+                        best = (d, item_id, typ)
+        if best is None:
+            return None
+        self.stock_target[bid] = (best[1], best[2])
+        stock_count[best[2]] += 1
+        return self.stock_target[bid]
 
     # ---------- movement ----------
 
@@ -828,6 +872,19 @@ class Brain:
                         heapq.heappush(heap, (-rate, bid, picks))
 
 
+        # Stock levels: uncommitted carried items per type, plus stock pickups under way.
+        stock_count = Counter()
+        for b in bots:
+            loose = Counter(inv[b["id"]])
+            for (typ, _tr), n in self.held_pref.get(b["id"], Counter()).items():
+                loose[typ] -= n
+            stock_count.update(+loose)
+        for bid, (_item, typ) in list(self.stock_target.items()):
+            if self.plans.get(bid) or held[bid]:
+                del self.stock_target[bid]  # got real work; drop the stock trip
+            else:
+                stock_count[typ] += 1
+
         # 4. Decide each bot's immediate action or movement goal.
         intents = {}  # bid -> ("act", action) | ("go", goals, hold, rank)
         for b in bots:
@@ -867,10 +924,21 @@ class Brain:
                 else:
                     intents[bid] = ("go", set(cells), max(2, ready[tr] - dd + 2), 0 if ready[tr] == 0 else 2)
                 continue
-            if p in st.parking:
-                intents[bid] = ("go", {p} | {n for n in st.nbrs[p] if n in st.parking}, HORIZON + 2, 4)
+            stock = self.stock_job(bid, p, inv, stock_count)
+            if stock is not None:
+                item_id, typ = stock
+                if p in st.access[item_id]:
+                    intents[bid] = ("act", {"bot": bid, "action": "pick_up", "item_id": item_id})
+                    stock_count[typ] += 1
+                    self.stock_target.pop(bid, None)
+                else:
+                    intents[bid] = ("go", set(st.access[item_id]), 2, 3)
+                continue
+            park = st.stock_park if STOCK and inv[bid] else st.parking
+            if p in park:
+                intents[bid] = ("go", {p} | {n for n in st.nbrs[p] if n in park}, HORIZON + 2, 4)
             else:
-                intents[bid] = ("go", st.parking, HORIZON + 2, 4)
+                intents[bid] = ("go", park, HORIZON + 2, 4)
 
         # 5. Prioritized planning: acting bots, then stuck bots, then by role.
         # A bot that cannot get out of a higher-priority bot's way jumps to the
