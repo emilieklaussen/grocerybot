@@ -268,13 +268,58 @@ warm start, NEAREST 4/10, ARRIVAL_W 0.03/0.3, ROW_TAX 0.25/1.0, STAGE_MARGIN 20,
 HORIZON 12/24, Easy depth 6. The current settings look like a local optimum for these knobs;
 further gains need a structurally new component (rollout, see Next plans 1 and 3).
 
+## Nightmare plan (from 2026-10-29; Nightmare is the focus from now on)
+
+**Lever:** each truck cycles ~22 rounds away (15–25 trip + leaving + arriving) plus D rounds
+docked waiting for its last items. With 6 trucks over 500 rounds,
+orders ≈ 6 × 500 / (22 + D). Today D ≈ 29 (median 25), giving ~59 orders ≈ 620–660 points.
+Each round removed from D is worth **≈ +12 points**: D = 15 → ~830, D = 10 → ~990, D = 5 → ~1150.
+Measured: at docking 95% of a truck's units are already carried, by bots a median 7 cells away
+(`tools/atdock.py`); to-truck legs take 1.47× shortest path; 40% of bot time is idle.
+So the loss is in the **last few metres and the last unit**, not in picking.
+
+Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships.
+
+1. ⬜ **Dwell-time breakdown tool** (`tools/dwell.py`): for every order, split D into
+   (a) carriers' travel after docking, (b) carriers busy with other trucks first, (c) blocked/
+   waiting in traffic, (d) unit not yet picked. Gives the target for steps 2–5.
+2. ⬜ **Arrive at docking, not after it.** Carriers aim to *be on a load cell or within 1–2
+   cells of the bay* exactly when the truck docks. Today staging cells are parking cells,
+   which on Nightmare are ≥ 8 cells from the bays (aisle cells are excluded as shelf access).
+   Plan: a per-truck "bay buffer" of cells within 3 steps of the load cells (aisle mouths,
+   row-2 cells) used only by that truck's carriers in the last ~8 rounds before docking, with
+   departure time = ready − realistic travel time (distance × measured 1.5 slowdown).
+   Basis: dock-door staging/queueing in cross-docking (Boysen & Fliedner, *Cross dock
+   scheduling: classification, literature review and research agenda*, Omega 38(6), 2010).
+   Expected: D −5…−10 rounds → **+60…+120**.
+3. ⬜ **Closing carriers first.** Bots whose units finish a docked truck get top path-planning
+   priority and are never given new pickups before that load (hard rule, not only CLOSE_W).
+   Expected +10…+30.
+4. ⬜ **Fewer carriers per order.** Concentrate a truck's units on fewer bots (penalty per
+   extra distinct bot per truck in the assigner objective), so fewer arrivals must line up.
+   Expected 0…+30 (bundling earlier hurt when done blindly; here it is per truck only).
+5. ⬜ **Use the idle 40%.** Idle bots act as second carriers for units held by bots that are
+   far from or late to their truck: re-assign at pick time to whoever reaches the bay first
+   (a hand-off is impossible, so duplicate picks of the same type are allowed and the slower
+   one keeps its item for a later order). Expected +10…+40. Risk: dead-weight items.
+6. ⬜ **Bay-row traffic.** Optimise the bay-row tax per segment and aisle-mouth weights with
+   CMA-ES on the simulator (guidance-graph optimisation, Zhang et al., IJCAI 2024,
+   arXiv:2402.01446; hand lanes failed, optimised weights not yet tried). Expected 0…+30.
+7. ⬜ **Ranked-game strategy.** Nightmare varies ± ~23 per game (sd). The leaderboard keeps the
+   best, so after each confirmed improvement spend most of the daily allowance on Nightmare:
+   the best of 20 games is ≈ mean + 1.9 sd ≈ **+40** over a single game. Free once the bot
+   is fixed; do this every day.
+
+Tracking: record D (median/mean dwell), orders, and score per change in this file.
+Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
+
 ## Next plans (updated 2026-10-29)
 
 Status marks: ✅ done/tried · ⏳ in progress · ⬜ not done.
 
 Ordered by expected gain per hour, based on the measurements above.
 
-1. ⬜ NOT DONE **Multiagent rollout for Medium/Hard** (robot-throughput-bound stores). Bertsekas,
+1. ⬜ NOT PLANNED (user: do not build) **Multiagent rollout for Medium/Hard** (robot-throughput-bound stores). Bertsekas,
    *Multiagent Rollout Algorithms and Reinforcement Learning* (2020; constrained version
    arXiv:2002.07407) and Garces, Bhattacharya, Bertsekas, Gil, arXiv:2211.14983 / 2311.01534
    (rollout for vehicles serving stochastic requests). Plan: a fast abstract model inside the
