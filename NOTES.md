@@ -290,7 +290,10 @@ Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships
    waiting in traffic, (d) unit not yet picked. Gives the target for steps 2–5.
 2. ⏳ IN PROGRESS **Arrive at docking, not after it.** First test (bay buffer = off-row cells within
    3 steps of the load cells; step onto a load cell when ready ≤ distance + 2), seeds 501–516:
-   **+10.5 ± 9.5** (633.0 → 643.5). Lead 5: −7.1 ± 11.1; radius 2: −5.2 ± 14.6. Confirming on 517–532.
+   **+10.5 ± 9.5** (633.0 → 643.5). Lead 5: −7.1 ± 11.1; radius 2: −5.2 ± 14.6.
+   Confirmation, seeds 517–532: lead 2 **+2.4 ± 10.8**, lead 1 +8.1 ± 14.9, radius 4 +7.9 ± 17.6.
+   Combined 32 seeds ≈ +6.5 ± 7 — small, not significant on its own. Kept as an option (`BAY_BUFFER`)
+   and tested again together with step 3.
    Original description: **Arrive at docking, not after it.** Carriers aim to *be on a load cell or within 1–2
    cells of the bay* exactly when the truck docks. Today staging cells are parking cells,
    which on Nightmare are ≥ 8 cells from the bays (aisle cells are excluded as shelf access).
@@ -300,7 +303,7 @@ Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships
    Basis: dock-door staging/queueing in cross-docking (Boysen & Fliedner, *Cross dock
    scheduling: classification, literature review and research agenda*, Omega 38(6), 2010).
    Expected: D −5…−10 rounds → **+60…+120**.
-3. ⬜ **Closing carriers first.** Bots whose units finish a docked truck get top path-planning
+3. ⏳ IN PROGRESS (rule: no new pickup inserted before a load stop at a docked truck the bot carries for; testing on 32 seeds) **Closing carriers first.** Bots whose units finish a docked truck get top path-planning
    priority and are never given new pickups before that load (hard rule, not only CLOSE_W).
    Expected +10…+30.
 4. ⬜ **Fewer carriers per order.** Concentrate a truck's units on fewer bots (penalty per
