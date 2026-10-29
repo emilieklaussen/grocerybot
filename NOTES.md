@@ -75,6 +75,42 @@ python3 tools/sim.py run --seeds 1-50 --jobs 4
 A change counts as real when it moves a store's 50-seed mean by more than about twice the ±95% figure.
 50 seeds × 5 stores takes ~95 s on 4 cores.
 
+### Phase 2 — paper-based movement (2026-10-29)
+
+Two lifelong-MAPF papers were tried; both are in `bot.py` behind switches that are **off by default**.
+
+1. **PIBT** — Okumura, Machida, Défago, Tamura, *Priority Inheritance with Backtracking for Iterative
+   Multi-agent Path Finding*, IJCAI 2019 / AIJ 2022 (arXiv:1901.11282). Implemented as
+   `Brain.plan_pibt` (`GB_MOVER=pibt`), adapted to ID-order moves (a bot may follow only a
+   lower-ID bot into a vacated cell; higher-ID blockers are pushed and followed next round).
+   Result (4 seeds): Easy 147, Medium 179, Hard 145, Expert 76, **Nightmare 24** vs ~540 with
+   windowed A*. One-step planning cannot resolve opposing traffic on the 1-wide bay row
+   (agents must duck into side aisles several steps ahead), and ID-order breaks many push chains.
+   **Not used.**
+2. **Guidance graph** — Zhang, Jiang, Bhatt, Nikolaidis, Li, *Guidance Graph Optimization for
+   Lifelong Multi-Agent Path Finding*, IJCAI 2024 (arXiv:2402.01446). Implemented as direction-dependent
+   extra edge costs in A* (`Store.build_guidance`): alternating 1-wide aisles (`GB_GUIDE_AISLE`,
+   `GB_GUIDE_FLIP`), keep-right lanes in 2-wide aisles (`GB_GUIDE_LANE`), paired rows (`GB_GUIDE_ROW`).
+   Paired results, 20 seeds, vs current bot:
+
+   | Setting | Medium | Hard | Expert | Nightmare |
+   |---|---|---|---|---|
+   | aisle 1.0 | +2.2 | **−8.8** | +2.0 | **−16.1** |
+   | aisle 1.0, flipped | −5.6 | −3.5 | 0 | **−16.8** |
+   | lane 1.0 | −2.6 | **−8.9** | **−5.6** | −10.3 |
+   | row 1.0 | −3.6 | −2.3 | +1.8 | +0.8 |
+   | aisle / row / lane 0.3 | −2.6…−0.5 | −5.1…+1.3 | −0.1…+3.1 | −7.5…+1.9 (all within noise) |
+
+   Hand-designed lanes hurt; small weights are noise. The paper's gains come from dense,
+   congestion-bound warehouses; here travel is only 1.2–1.4× shortest path (`tools/diag.py`),
+   so there is little congestion left to remove. Optimizing per-edge weights (the paper's
+   CMA-ES approach) is possible with `tools/sim.py` but looks low-value. **Not used.**
+
+**Conclusion:** the remaining loss is in task assignment and truck timing, not movement:
+trucks wait 20–30 rounds after docking for their last item (`tools/lastitem.py`). Next work
+should target that (e.g. completion-time-aware assignment from the pickup-and-delivery
+literature), not path finding.
+
 ## What worked
 
 | Change | Effect |
@@ -102,6 +138,8 @@ A change counts as real when it moves a store's 50-seed mean by more than about 
 | Charging total arrival time at closing trucks (not just delay) | Easy −12.5, Medium −21, Hard −25 | Made jobs that finish orders look slow |
 | `FILL` 0.75 / 0.9 on all stores | Easy +6.4 but Hard −12.5, Nightmare −41 | Kept for Easy only |
 | Longer A* horizon (26), more staging cells, more expansions | No change or slightly worse | Not the bottleneck |
+| PIBT one-step mover (arXiv:1901.11282) | Nightmare 24, Expert 76 (4 seeds) | Can't plan around opposing traffic on 1-wide bay row |
+| Guidance-graph lanes (arXiv:2402.01446) | −17…+3 per store, mostly noise | Traffic isn't the bottleneck here |
 | Bay-row tax 1.0 | Sum 1299 (Nightmare 528, but one Hard game 151) | 0.5 is safer across stores |
 | Bots waiting on load cells of away trucks | Blocked the top corridor | Replaced by staging cells |
 

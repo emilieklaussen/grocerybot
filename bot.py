@@ -26,7 +26,12 @@ ROUND_BUDGET = 0.9  # seconds of planning before remaining bots just wait
 MAX_EXPANSIONS = _tune("EXPANSIONS", 4000)
 STAGE_MARGIN = _tune("MARGIN", 14)  # head from staging to the bay this many rounds before the truck is back
 STAGE_CELLS = _tune("STAGE_CELLS", 12)  # staging cells kept per truck
-ROW_TAX = _tune("ROW_TAX", 0.5)  # extra cost per bay-row cell passed through on the way elsewhere
+ROW_TAX = _tune("ROW_TAX", 0.5)
+GUIDE_AISLE = _tune("GUIDE_AISLE", 0.0)  # guidance weights (see Store.build_guidance)
+GUIDE_LANE = _tune("GUIDE_LANE", 0.0)
+GUIDE_ROW = _tune("GUIDE_ROW", 0.0)
+GUIDE_FLIP = _tune("GUIDE_FLIP", 0)
+MOVER = _tune("MOVER", "astar")  # "astar" (windowed space-time A*) or "pibt"  # extra cost per bay-row cell passed through on the way elsewhere
 CLOSE_W = 0.0  # weight on delays at trucks a job would close (set per store below)
 FILL = 1.0  # add a pickup while the job's rate stays above FILL x the current rate
 
@@ -80,6 +85,7 @@ class Store:
         if len(self.parking) < len(state["bots"]) + 4:
             self.parking = {c for c in self.walk if c[1] not in near} or set(self.walk)
         self.load_row = {c for c in self.walk if c[1] in load_rows}
+        self.guide = self.build_guidance(load_rows)
         # Staging: the parking cells closest to each truck's load cells.
         self.staging = {}
         for tid, cells in self.load_cells.items():
@@ -88,6 +94,50 @@ class Store:
             self.staging[tid] = set(ranked[:STAGE_CELLS])
         self._dist: dict = {}
         self._dist_set: dict = {}
+
+    def build_guidance(self, skip_rows) -> dict:
+        """Guidance graph: extra cost for moving against a lane's direction.
+
+        After Zhang et al., "Guidance Graph Optimization for Lifelong Multi-Agent Path
+        Finding" (IJCAI 2024): direction-dependent edge weights steer traffic into lanes
+        and are tuned offline per map (here: per store, in tools/sim.py).
+        - 1-wide vertical aisles alternate direction, aisle by aisle (GUIDE_AISLE).
+        - 2-wide vertical aisles use keep-right lanes: east lane up, west lane down (GUIDE_LANE).
+        - Pairs of open rows use keep-right lanes: south row east, north row west (GUIDE_ROW).
+        Weights are >= 0, so plain BFS distance stays an admissible A* heuristic.
+        """
+        guide = {}
+        w = self.walk
+
+        def add(c, d, cost):
+            n = (c[0] + d[0], c[1] + d[1])
+            if cost and n in w:
+                guide[(c, n)] = guide.get((c, n), 0.0) + cost
+
+        narrow_cols = sorted({c[0] for c in w if (c[0] - 1, c[1]) not in w and (c[0] + 1, c[1]) not in w
+                              and c[1] not in skip_rows})
+        for c in w:
+            if c[1] in skip_rows:
+                continue
+            left, right = (c[0] - 1, c[1]) in w, (c[0] + 1, c[1]) in w
+            if not left and not right and GUIDE_AISLE:
+                up = (narrow_cols.index(c[0]) + GUIDE_FLIP) % 2 == 0
+                add(c, (0, 1) if up else (0, -1), GUIDE_AISLE)  # moving against: down if lane goes up
+            elif right != left and GUIDE_LANE:
+                # Two-wide aisle: the column with an open cell to its east is the west lane.
+                west_lane = right and (c[0] + 2, c[1]) not in w
+                east_lane = left and (c[0] - 2, c[1]) not in w
+                if west_lane:
+                    add(c, (0, -1), GUIDE_LANE)  # west lane runs down
+                elif east_lane:
+                    add(c, (0, 1), GUIDE_LANE)  # east lane runs up
+            if GUIDE_ROW:
+                above, below = (c[0], c[1] - 1) in w, (c[0], c[1] + 1) in w
+                if below and not above:
+                    add(c, (1, 0), GUIDE_ROW)  # north row of a pair runs west
+                elif above and not below:
+                    add(c, (-1, 0), GUIDE_ROW)  # south row runs east
+        return guide
 
     def bfs(self, sources) -> dict:
         dist = {s: 0 for s in sources}
@@ -293,6 +343,7 @@ class Brain:
         if start not in hmap:
             return None
         load_row = st.load_row
+        guide = st.guide
 
         def can_hold(c, t):
             return all(res.can_be(me, c, k) for k in range(t + 1, min(t + hold, horizon + 2) + 1))
@@ -326,6 +377,7 @@ class Brain:
                 cost = 1.0 + 0.02 * (horizon - t) if n == c else 1.0
                 if n in load_row and n not in goals:
                     cost += ROW_TAX  # keep through-traffic off the bay row
+                cost += guide.get((c, n), 0.0)
                 if n != c:
                     if not res.can_arrive(me, n, nt):
                         continue
@@ -380,6 +432,92 @@ class Brain:
             move = MOVES.get((nx - x, ny - y))
             acts[bid] = {"bot": bid, "action": move} if move else {"bot": bid, "action": "wait"}
         return acts, failed
+
+    def plan_pibt(self, bots, pos, intents, order):
+        """One-step moves with Priority Inheritance with Backtracking (PIBT).
+
+        Okumura, Machida, Defago & Tamura, "Priority Inheritance with Backtracking for
+        Iterative Multi-agent Path Finding", IJCAI 2019 (arXiv:1901.11282).
+        Agents choose their next cell in priority order, nearest-to-goal first. An agent
+        wanting an occupied cell lends its priority to the occupant, which must move away
+        (it may not swap into the requester's cell); if it cannot, the request backtracks
+        and the requester tries its next cell.
+
+        Adapted to this game's ID-order moves: a bot can step into a cell its occupant
+        vacates this round only if the occupant has a lower ID (it moves first). A
+        higher-ID blocker is still pushed away, and the requester waits one round.
+        """
+        st = self.store
+        spawn = st.spawn
+        occ = {pos[b["id"]]: b["id"] for b in bots if pos[b["id"]] != spawn}
+        nxt, reserved, acts, dist = {}, {}, {}, {}
+        for bid, intent in intents.items():
+            if intent[0] == "act":
+                acts[bid] = intent[1]
+                nxt[bid] = pos[bid]
+                reserved[pos[bid]] = bid
+            else:
+                dist[bid] = st.dist_to_set(frozenset(intent[1]))
+
+        def free(c):
+            return c == spawn or c not in reserved
+
+        def take(i, c):
+            nxt[i] = c
+            if c != spawn:
+                reserved[c] = i
+
+        def pibt(i, parent):
+            p = pos[i]
+            d = dist[i]
+            cands = st.nbrs[p] + [p]
+            self.rng.shuffle(cands)
+            cands.sort(key=lambda c: d.get(c, INF))
+            for c in cands:
+                if not free(c) or (parent is not None and c == pos[parent]):
+                    continue
+                k = occ.get(c)
+                if c == p or k is None or k == i:
+                    take(i, c)
+                    return True
+                if k in nxt:  # occupant already planned to leave
+                    if k < i:
+                        take(i, c)
+                        return True
+                    continue  # it moves after me, so the cell is still full when I move
+                if k not in dist:
+                    continue
+                if k < i:
+                    take(i, c)
+                    if pibt(k, i):
+                        return True
+                    continue  # child kept its cell; try my next option
+                # Higher-ID blocker: push it now, follow next round.
+                if parent is None and free(p):
+                    take(i, p)
+                    reserved[c] = i  # the blocker must actually leave c
+                    if pibt(k, i):
+                        if reserved.get(c) == i:
+                            del reserved[c]
+                        return True
+                    if reserved.get(c) == i:
+                        del reserved[c]
+                    del reserved[p]
+                    del nxt[i]
+            if free(p):
+                take(i, p)
+            else:
+                nxt[i] = p  # parent wanted my cell; its move will fail this round
+            return False
+
+        for bid in order:
+            if bid not in nxt:
+                pibt(bid, None)
+        for bid in order:
+            (x, y), (nx, ny) = pos[bid], nxt.get(bid, pos[bid])
+            move = MOVES.get((nx - x, ny - y))
+            acts[bid] = {"bot": bid, "action": move} if move else {"bot": bid, "action": "wait"}
+        return acts
 
     # ---------- main decision ----------
 
@@ -550,6 +688,9 @@ class Brain:
             return (rank - min(self.stuck[bid], 12) / 3 - self.starve.get(bid, 0) / 4 + jitter, togo, bid)
 
         order = sorted(movers, key=priority)
+        if MOVER == "pibt":
+            acts = self.plan_pibt(bots, pos, intents, order)
+            return [acts[b["id"]] for b in bots]
         for _attempt in range(4):
             acts, failed = self.plan_moves(bots, pos, intents, order, t0)
             if failed is None or time.monotonic() - t0 > ROUND_BUDGET / 2:
