@@ -185,6 +185,25 @@ Paired, seeds 301–312:
 
 Stocked bots lose capacity and crowd the area near the bays. Off (`STOCK = 0`).
 
+### Other participants and the leaderboard (2026-10-29)
+
+- **Leaderboard #1 is likely from an older ruleset.** The championship rules
+  (https://2026.ainm.no/rules, pre-competition Feb 20 – Mar 16, 2026) describe a game with
+  *drop-off zones* (Nightmare: 3), scored on items delivered, 300 games/day. Today's game uses the
+  `trucks` ruleset (trucks leave for 8–27 rounds after each order). The top entries (Nightmare
+  ~1000–1020, several with the `nmiai_2026` badge and 500–1000 games) most likely carry
+  scores from that earlier game. The game source linked from the site
+  (github.com/astar-as/grocery-bot) is not public, so this can't be confirmed.
+  Under truck rules our ceiling estimate for Nightmare is ~1300 only if every truck filled instantly.
+- **aleamu27/grocerybot** (public, no license; ideas only): tour auction over all ≤3-item tours
+  with 1.25× hysteresis, WHCA* + local CBS, CMA-ES-tuned guidance graph (Nightmare +33),
+  rollout planner on Easy (+20) and Medium (+16), central parking for idle bots (Nightmare +16).
+  Reported starter→v5 means: 144→153 / 161→211 / 150→241 / 118→256 / 208→590.
+- **uggi.no recap** (https://uggi.no/blog/nm-i-ai-2026): no Grocery Bot techniques; general
+  lesson "simple + strong beats complex + weak".
+- **Tried from these ideas:** multi-bot sequential lookahead for Medium (≈ regret assigner, no gain),
+  busy-time weight in the assigner objective (Medium +10 ± 15, Hard −3…−14: not used).
+
 ## What worked
 
 | Change | Effect |
@@ -218,6 +237,8 @@ Stocked bots lose capacity and crowd the area near the bays. Off (`STOCK = 0`).
 | PIBT one-step mover (arXiv:1901.11282) | Nightmare 24, Expert 76 (4 seeds) | Can't plan around opposing traffic on 1-wide bay row |
 | Guidance-graph lanes (arXiv:2402.01446) | −17…+3 per store, mostly noise | Traffic isn't the bottleneck here |
 | Anticipatory stocking by idle bots | Hard −7…−9, Nightmare −5…−26 | Uses capacity, crowds bays |
+| Multi-bot sequential lookahead (Medium) | ≈ 0 vs regret assigner | — |
+| Busy-time weight in assigner objective | Medium +10 ± 15, Hard −14 ± 9 | — |
 | Bay-row tax 1.0 | Sum 1299 (Nightmare 528, but one Hard game 151) | 0.5 is safer across stores |
 | Bots waiting on load cells of away trucks | Blocked the top corridor | Replaced by staging cells |
 
