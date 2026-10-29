@@ -232,7 +232,7 @@ Ordered by expected gain per hour, based on the measurements above.
    literature (integrated batching, routing and picker scheduling, EJOR 2019,
    DOI 10.1016/j.ejor.2019.03.012; Torrealba-González et al., joint batching and routing with
    congestion, HAL hal-03595306). Idea: penalise routes that share 1-wide aisles at the same time.
-4. ⏳ IN PROGRESS (load-cell booking under test) **Bay approach on Nightmare**: carriers reach the bay row late (to-truck legs 1.4–1.5× shortest path).
+4. ✅ TRIED, REJECTED (load-cell booking: Nightmare −40) **Bay approach on Nightmare**: carriers reach the bay row late (to-truck legs 1.4–1.5× shortest path).
    Try reserving load cells per carrier (time-slot booking) and letting the robot that completes
    an order go first.
 5. ✅ TRIED, NO GAIN (depth 6 = −0.2 ± 3.4) **Easy planner**: depth 6 with pruning, speculative picks when the next order is not yet shown.
@@ -283,6 +283,7 @@ Ordered by expected gain per hour, based on the measurements above.
 | Bay-row tax 0.25 / 1.0 on Medium/Hard | −0.1…−3.2 (noise) | — |
 | A* horizon 12 (was 18) | Medium −12.5 ± 14.0, Hard +4.1 ± 9.8 | — |
 | Easy planner depth 6 (2 cells/type) | −0.2 ± 3.4, worst reply 630 ms | Depth 5 is enough |
+| Load-cell booking (distinct cell per carrier, extras wait in staging) | Expert −13.5 ± 11.6, Nightmare −39.9 ± 17.5 | Fixed cells remove flexibility at the bay |
 | Bay-row tax 1.0 | Sum 1299 (Nightmare 528, but one Hard game 151) | 0.5 is safer across stores |
 | Bots waiting on load cells of away trucks | Blocked the top corridor | Replaced by staging cells |
 
