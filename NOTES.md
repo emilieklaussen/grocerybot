@@ -251,6 +251,17 @@ Hard −1.2 ± 15.0, **Expert +28.8 ± 8.2**, Nightmare +19.6 ± 23.2. Larger as
 - **Tried from these ideas:** multi-bot sequential lookahead for Medium (≈ regret assigner, no gain),
   busy-time weight in the assigner objective (Medium +10 ± 15, Hard −3…−14: not used).
 
+### Session summary 2026-10-29 (4-hour autonomous run)
+
+Enabled today (all paired-tested in `tools/sim.py`): regret-insertion assignment
+(Chen et al. 2021), stop-insertion routes, Easy lookahead planner, central parking on
+Expert/Nightmare (Ichoua et al. 2006). Ranked total went 1412 → 1641 (rank #122 → #101).
+Rejected today: PIBT, guidance-graph lanes, anticipatory stocking, multi-bot lookahead,
+busy-time weight, LNS destroy-5 / destroy-worst, load-cell booking, ready-cap, weaker
+warm start, NEAREST 4/10, ARRIVAL_W 0.03/0.3, ROW_TAX 0.25/1.0, STAGE_MARGIN 20,
+HORIZON 12/24, Easy depth 6. The current settings look like a local optimum for these knobs;
+further gains need a structurally new component (rollout, see Next plans 1 and 3).
+
 ## Next plans (updated 2026-10-29)
 
 Status marks: ✅ done/tried · ⏳ in progress · ⬜ not done.
@@ -326,6 +337,7 @@ Ordered by expected gain per hour, based on the measurements above.
 | ARRIVAL_W 0.03 / 0.3 in assigner objective (was 0.1) | Medium +3 / +2, Hard −8.5 / +1.2 (noise) | — |
 | Keep only the next planned pickup between rounds (weaker hysteresis) | Medium −10.0 ± 11.4, Expert −10.2 ± 8.0 | Stable plans matter |
 | Assigner considers 4 / 10 nearest bots per unit (was 6) | Nightmare −19.2 ± 17.1 / −5.0 ± 16.9 | 6 stays |
+| A* horizon 24 on Medium/Hard (was 18) | +4.0 ± 12.4 / +0.6 ± 18.5 (noise) | — |
 | Bay-row tax 1.0 | Sum 1299 (Nightmare 528, but one Hard game 151) | 0.5 is safer across stores |
 | Bots waiting on load cells of away trucks | Blocked the top corridor | Replaced by staging cells |
 
