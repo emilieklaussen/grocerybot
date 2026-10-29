@@ -31,7 +31,10 @@ GUIDE_AISLE = _tune("GUIDE_AISLE", 0.0)  # guidance weights (see Store.build_gui
 GUIDE_LANE = _tune("GUIDE_LANE", 0.0)
 GUIDE_ROW = _tune("GUIDE_ROW", 0.0)
 GUIDE_FLIP = _tune("GUIDE_FLIP", 0)
-MOVER = _tune("MOVER", "astar")  # "astar" (windowed space-time A*) or "pibt"  # extra cost per bay-row cell passed through on the way elsewhere
+MOVER = _tune("MOVER", "astar")
+ASSIGN = _tune("ASSIGN", "rate")  # "rate" (greedy points-per-round jobs) or "regret" (RegretAssigner)
+ASSIGN_BUDGET = _tune("ASSIGN_BUDGET", 0.15)  # seconds per round for regret insertion + LNS
+REGRET_MIN_BOTS = _tune("REGRET_MIN_BOTS", 1)  # "astar" (windowed space-time A*) or "pibt"  # extra cost per bay-row cell passed through on the way elsewhere
 CLOSE_W = 0.0  # weight on delays at trucks a job would close (set per store below)
 FILL = 1.0  # add a pickup while the job's rate stays above FILL x the current rate
 
@@ -216,6 +219,196 @@ class Reservations:
         end = len(path) - 1
         for t in range(end + 1, min(end + hold, horizon + 2) + 1):
             self.occ[(path[end], t)] = me
+
+
+class RegretAssigner:
+    """Item-to-bot assignment by regret-based marginal-cost insertion plus a little LNS.
+
+    After Chen, Alonso-Mora, Bai, Harabor & Stuckey, "Integrated Task Assignment and Path
+    Planning for Capacitated Multi-Agent Pickup and Delivery", IEEE RA-L 2021
+    (arXiv:2110.14891): every open unit (truck, item type) is inserted where it raises
+    the objective least; the unit with the largest regret (second-best minus best
+    insertion cost) goes first; then destroy-and-repair rounds keep improvements.
+
+    Objective (ours, not the paper's travel delay): sum over trucks of the round its
+    last unit arrives, + ARRIVAL_W x every unit's arrival, + UNASSIGNED per open unit.
+    Last round's plans are the starting point, so bots keep their jobs unless a
+    reassignment is strictly better.
+    """
+
+    UNASSIGNED = 400.0
+    ARRIVAL_W = 0.1
+    NEAREST = 8  # bots considered per unit
+
+    def __init__(self, store, ready, rng):
+        self.st = store
+        self.ready = ready
+        self.rng = rng
+        self._cache = {}
+
+    def route(self, bid, picks):
+        """(arrival round per truck, sum of arrivals) for a bot doing `picks` then its loads."""
+        key = (bid, tuple((p[0], p[1], p[3]) for p in picks))
+        hit = self._cache.get(key)
+        if hit is not None:
+            return hit
+        st, ready = self.st, self.ready
+        t, cur = 0, self.pos[bid]
+        for _typ, _tr, _item, cell in picks:
+            t += st.d(cur, cell) + 1
+            cur = cell
+        trucks = set(self.held[bid]) | {p[1] for p in picks}
+        best = ({}, INF)
+        orders = permutations(trucks) if len(trucks) <= 4 else [tuple(sorted(trucks, key=lambda tr: ready[tr]))]
+        for order in orders:
+            tt, c, arr, total = t, cur, {}, 0
+            for tr in order:
+                dd, lc = st.d_load(c, tr)
+                if lc is None:
+                    total = INF
+                    break
+                tt = max(tt + dd, ready[tr]) + 1
+                c = lc
+                arr[tr] = tt
+                total += tt
+            if total < best[1]:
+                best = (arr, total)
+        self._cache[key] = best
+        return best
+
+    def pick_cell(self, typ, prev, nxt, truck):
+        st = self.st
+        best, choice = INF, None
+        dprev = st.dist_from(prev)
+        for item_id in st.items_by_type.get(typ, ()):
+            for cell in st.access[item_id]:
+                a = dprev.get(cell, INF)
+                b = st.d(cell, nxt) if nxt is not None else st.d_load(cell, truck)[0]
+                if a + b < best:
+                    best, choice = a + b, (item_id, cell)
+        return choice
+
+    def objective_delta(self, bid, new_picks):
+        old_arr, old_sum = self.route(bid, self.plans[bid])
+        new_arr, new_sum = self.route(bid, new_picks)
+        if new_sum == INF:
+            return INF
+        delta = self.ARRIVAL_W * (new_sum - old_sum)
+        for tr in set(old_arr) | set(new_arr):
+            others = max((a for b, a in self.arrivals.get(tr, {}).items() if b != bid), default=0)
+            delta += max(others, new_arr.get(tr, 0)) - max(others, old_arr.get(tr, 0))
+        return delta
+
+    def best_insertions(self, unit):
+        """Best and second-best (delta, bid, new_picks) over the nearest bots with room."""
+        tr, typ = unit
+        st = self.st
+        to_type = self.type_dist.get(typ)
+        if to_type is None:
+            cells = frozenset(c for i in st.items_by_type.get(typ, ()) for c in st.access[i])
+            to_type = self.type_dist[typ] = st.dist_to_set(cells) if cells else {}
+        cands = [b for b in self.bids if len(self.plans[b]) < self.room[b]]
+        cands.sort(key=lambda b: to_type.get(self.plans[b][-1][3] if self.plans[b] else self.pos[b], INF))
+        best = second = (INF, None, None)
+        for bid in cands[: self.NEAREST]:
+            picks = self.plans[bid]
+            for q in range(len(picks) + 1):
+                prev = picks[q - 1][3] if q else self.pos[bid]
+                nxt = picks[q][3] if q < len(picks) else None
+                choice = self.pick_cell(typ, prev, nxt, tr)
+                if choice is None:
+                    continue
+                new = picks[:q] + [(typ, tr, choice[0], choice[1])] + picks[q:]
+                d = self.objective_delta(bid, new)
+                if d < best[0]:
+                    if best[1] != bid:
+                        second = best
+                    best = (d, bid, new)
+                elif d < second[0] and bid != best[1]:
+                    second = (d, bid, new)
+        return best, second
+
+    def commit(self, bid, new_picks):
+        old_arr, _ = self.route(bid, self.plans[bid])
+        for tr in old_arr:
+            self.arrivals.get(tr, {}).pop(bid, None)
+        self.plans[bid] = new_picks
+        new_arr, _ = self.route(bid, new_picks)
+        for tr, a in new_arr.items():
+            self.arrivals.setdefault(tr, {})[bid] = a
+
+    def repair(self, units, deadline):
+        units = list(units)
+        while units and time.monotonic() < deadline:
+            scored = []
+            for u in units:
+                best, second = self.best_insertions(u)
+                if best[1] is None:
+                    continue
+                regret = (second[0] - best[0]) if second[1] is not None else 1e6
+                scored.append((regret, -best[0], u, best))
+            if not scored:
+                break
+            scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+            _regret, _neg, u, best = scored[0]
+            if best[0] == INF:
+                break
+            self.commit(best[1], best[2])
+            units.remove(u)
+        return units
+
+    def total(self):
+        j = sum(max(a.values()) for a in self.arrivals.values() if a)
+        j += self.ARRIVAL_W * sum(self.route(b, self.plans[b])[1] for b in self.bids)
+        return j + self.UNASSIGNED * len(self.open)
+
+    def assign(self, bots, pos, inv, held, remaining, prev_plans, deadline):
+        st = self.st
+        self.pos = pos
+        self.held = held
+        self.bids = [b["id"] for b in bots]
+        self.room = {b: CAPACITY - len(inv[b]) for b in self.bids}
+        self.type_dist = {}
+        self.plans = {b: [] for b in self.bids}
+        self.arrivals = {}
+        for b in self.bids:
+            self.commit(b, [])
+        left = {t: Counter({k: v for k, v in c.items() if v > 0}) for t, c in remaining.items()}
+        # Warm start: keep last round's still-needed pickups in order.
+        for b in self.bids:
+            keep = []
+            for item_id, typ, tr in prev_plans.get(b, []):
+                if len(keep) < self.room[b] and left.get(tr, Counter())[typ] > 0 and item_id in st.access:
+                    left[tr][typ] -= 1
+                    keep.append((typ, tr, item_id, min(st.access[item_id], key=lambda c: st.d(pos[b], c))))
+            if keep:
+                self.commit(b, keep)
+        units = [(tr, typ) for tr, c in left.items() for typ, n in c.items() for _ in range(n)]
+        self.open = self.repair(units, deadline)
+        # LNS: destroy a few random pickups, repair, keep if better.
+        score = self.total()
+        while time.monotonic() < deadline - 0.002:
+            planned = [(b, i) for b in self.bids for i in range(len(self.plans[b]))]
+            if len(planned) < 2:
+                break
+            saved = ({b: list(p) for b, p in self.plans.items()},
+                     {t: dict(a) for t, a in self.arrivals.items()}, list(self.open))
+            k = min(len(planned), 3)
+            chosen = self.rng.sample(planned, k)
+            removed = []
+            for b, i in sorted(chosen, key=lambda x: -x[1]):
+                p = self.plans[b][i]
+                removed.append((p[1], p[0]))
+                self.commit(b, self.plans[b][:i] + self.plans[b][i + 1:])
+            self.open = self.repair(removed + self.open, deadline)
+            new_score = self.total()
+            if new_score < score - 1e-9:
+                score = new_score
+            else:
+                plans, arrivals, self.open = saved
+                self.plans = plans
+                self.arrivals = arrivals
+        return {b: [[p[2], p[0], p[1]] for p in picks] for b, picks in self.plans.items()}
 
 
 class Brain:
@@ -595,39 +788,45 @@ class Brain:
             commit[bid][(typ, tr)] += 1
         self.held_pref = commit
 
-        # 2. Keep still-valid planned pickups.
-        for b in bots:
-            bid = b["id"]
-            keep = []
-            room = CAPACITY - len(inv[bid])
-            for p in self.plans.get(bid, []):
-                _item_id, typ, tr = p
-                if len(keep) < room and tr in remaining and remaining[tr][typ] > 0:
-                    remaining[tr][typ] -= 1
-                    keep.append(p)
-            self.plans[bid] = keep
+        if ASSIGN == "regret" and len(bots) >= REGRET_MIN_BOTS:
+            self.plans = RegretAssigner(st, ready, self.rng).assign(
+                bots, pos, inv, held, remaining, self.plans, deadline=t0 + ASSIGN_BUDGET
+            )
+        else:
+            # 2. Keep still-valid planned pickups.
+            for b in bots:
+                bid = b["id"]
+                keep = []
+                room = CAPACITY - len(inv[bid])
+                for p in self.plans.get(bid, []):
+                    _item_id, typ, tr = p
+                    if len(keep) < room and tr in remaining and remaining[tr][typ] > 0:
+                        remaining[tr][typ] -= 1
+                        keep.append(p)
+                self.plans[bid] = keep
 
-        # 3. Greedy assignment of new pickups to bots without pending pickups.
-        heap = []
-        for b in bots:
-            bid = b["id"]
-            if self.plans[bid] or len(inv[bid]) >= CAPACITY:
-                continue
-            rate, picks = self.build_job(pos[bid], held[bid], CAPACITY - len(inv[bid]), remaining, ready, unit_value)
-            if picks:
-                heap.append((-rate, bid, picks))
-        heapq.heapify(heap)
-        while heap:
-            _neg, bid, picks = heapq.heappop(heap)
-            check = Counter((p[2], p[1]) for p in picks)
-            if all(remaining[tr][typ] >= n for (tr, typ), n in check.items()):
-                for (tr, typ), n in check.items():
-                    remaining[tr][typ] -= n
-                self.plans[bid] = [[p[0], p[1], p[2]] for p in picks]
-            else:
+            # 3. Greedy assignment of new pickups to bots without pending pickups.
+            heap = []
+            for b in bots:
+                bid = b["id"]
+                if self.plans[bid] or len(inv[bid]) >= CAPACITY:
+                    continue
                 rate, picks = self.build_job(pos[bid], held[bid], CAPACITY - len(inv[bid]), remaining, ready, unit_value)
                 if picks:
-                    heapq.heappush(heap, (-rate, bid, picks))
+                    heap.append((-rate, bid, picks))
+            heapq.heapify(heap)
+            while heap:
+                _neg, bid, picks = heapq.heappop(heap)
+                check = Counter((p[2], p[1]) for p in picks)
+                if all(remaining[tr][typ] >= n for (tr, typ), n in check.items()):
+                    for (tr, typ), n in check.items():
+                        remaining[tr][typ] -= n
+                    self.plans[bid] = [[p[0], p[1], p[2]] for p in picks]
+                else:
+                    rate, picks = self.build_job(pos[bid], held[bid], CAPACITY - len(inv[bid]), remaining, ready, unit_value)
+                    if picks:
+                        heapq.heappush(heap, (-rate, bid, picks))
+
 
         # 4. Decide each bot's immediate action or movement goal.
         intents = {}  # bid -> ("act", action) | ("go", goals, hold, rank)
