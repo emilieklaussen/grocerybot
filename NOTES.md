@@ -296,7 +296,10 @@ Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships
    Where carriers of docked trucks are while the truck waits (seeds 1–2): upper aisles 43%,
    bay row 33%, middle row 21%; only 13% of those rounds stationary. So they are moving but
    started too late/far: the assigner plans with shortest-path times while real trips take
-   ~1.47× longer. Next test: congestion-scaled travel times in the assigner (`TRAVEL_SCALE`).
+   ~1.47× longer. Congestion-scaled travel times in the assigner (`TRAVEL_SCALE`, 32 seeds):
+   1.3 → +3.7 ± 9.8, 1.6 → +0.5 ± 10.1 (noise). Next: weight on *uncapped* arrival time
+   (`SLACK_W`) — for trucks still away the objective caps arrival at the return time, so
+   "early" and "just in time" look equal and pickups drift late.
    Original description: **Arrive at docking, not after it.** Carriers aim to *be on a load cell or within 1–2
    cells of the bay* exactly when the truck docks. Today staging cells are parking cells,
    which on Nightmare are ≥ 8 cells from the bays (aisle cells are excluded as shelf access).
