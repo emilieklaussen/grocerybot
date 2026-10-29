@@ -233,19 +233,19 @@ class RegretAssigner:
 
     After Chen, Alonso-Mora, Bai, Harabor & Stuckey, "Integrated Task Assignment and Path
     Planning for Capacitated Multi-Agent Pickup and Delivery", IEEE RA-L 2021
-    (arXiv:2110.14891): every open unit (truck, item type) is inserted where it raises
-    the objective least; the unit with the largest regret (second-best minus best
-    insertion cost) goes first; then destroy-and-repair rounds keep improvements.
+    (arXiv:2110.14891). A bot's route is a sequence of stops: pick (an item type for a
+    truck) and load (a truck). Each open unit is inserted with its pickup at one position
+    and, if the route has no later stop at its truck, a load stop at another, keeping the
+    3-item capacity at every stop. The unit with the largest regret (second-best minus best
+    insertion cost) goes first; destroy-and-repair rounds then keep improvements.
 
-    Objective (ours, not the paper's travel delay): sum over trucks of the round its
-    last unit arrives, + ARRIVAL_W x every unit's arrival, + UNASSIGNED per open unit.
-    Last round's plans are the starting point, so bots keep their jobs unless a
-    reassignment is strictly better.
+    Objective (ours): sum over trucks of the round its last unit arrives, + ARRIVAL_W x
+    every load arrival, + UNASSIGNED per open unit. Last round's routes are the start.
     """
 
     UNASSIGNED = 400.0
     ARRIVAL_W = 0.1
-    NEAREST = 8  # bots considered per unit
+    NEAREST = 6  # bots considered per unit
 
     def __init__(self, store, ready, rng):
         self.st = store
@@ -253,35 +253,59 @@ class RegretAssigner:
         self.rng = rng
         self._cache = {}
 
-    def route(self, bid, picks):
-        """(arrival round per truck, sum of arrivals) for a bot doing `picks` then its loads."""
-        key = (bid, tuple((p[0], p[1], p[3]) for p in picks))
+    # A route is a tuple of stops: ("P", typ, truck, item_id, cell) or ("L", truck).
+
+    def route(self, bid, stops):
+        """(arrival per truck, sum of arrivals); INF sum if capacity or order is violated."""
+        key = (bid, stops)
         hit = self._cache.get(key)
         if hit is not None:
             return hit
         st, ready = self.st, self.ready
         t, cur = 0, self.pos[bid]
-        for _typ, _tr, _item, cell in picks:
-            t += st.d(cur, cell) + 1
-            cur = cell
-        trucks = set(self.held[bid]) | {p[1] for p in picks}
-        best = ({}, INF)
-        orders = permutations(trucks) if len(trucks) <= 4 else [tuple(sorted(trucks, key=lambda tr: ready[tr]))]
-        for order in orders:
-            tt, c, arr, total = t, cur, {}, 0
-            for tr in order:
-                dd, lc = st.d_load(c, tr)
-                if lc is None:
-                    total = INF
+        load = self.base_load[bid]
+        aboard = Counter(self.held[bid])
+        arr, total = {}, 0
+        ok = True
+        for stop in stops:
+            if stop[0] == "P":
+                t += st.d(cur, stop[4]) + 1
+                cur = stop[4]
+                load += 1
+                aboard[stop[2]] += 1
+                if load > CAPACITY:
+                    ok = False
                     break
-                tt = max(tt + dd, ready[tr]) + 1
-                c = lc
-                arr[tr] = tt
-                total += tt
-            if total < best[1]:
-                best = (arr, total)
-        self._cache[key] = best
-        return best
+            else:
+                tr = stop[1]
+                dd, lc = st.d_load(cur, tr)
+                if lc is None:
+                    ok = False
+                    break
+                t = max(t + dd, ready[tr]) + 1
+                cur = lc
+                load -= aboard.pop(tr, 0)
+                arr[tr] = t
+                total += t
+        if ok and any(n > 0 for n in aboard.values()):
+            ok = False  # something picked is never delivered
+        res = (arr, total if ok else INF)
+        self._cache[key] = res
+        return res
+
+    def initial(self, bid):
+        """Load stops for carried items, in the order that minimises total arrival time."""
+        trucks = list(self.held[bid])
+        if not trucks:
+            return ()
+        best, best_stops = INF, ()
+        orders = permutations(trucks) if len(trucks) <= 3 else [tuple(sorted(trucks, key=lambda tr: self.ready[tr]))]
+        for order in orders:
+            stops = tuple(("L", tr) for tr in order)
+            total = self.route(bid, stops)[1]
+            if total < best:
+                best, best_stops = total, stops
+        return best_stops
 
     def pick_cell(self, typ, prev, nxt, truck):
         st = self.st
@@ -295,9 +319,18 @@ class RegretAssigner:
                     best, choice = a + b, (item_id, cell)
         return choice
 
-    def objective_delta(self, bid, new_picks):
-        old_arr, old_sum = self.route(bid, self.plans[bid])
-        new_arr, new_sum = self.route(bid, new_picks)
+    def stop_cell(self, bid, stops, i):
+        """Where the bot is just before stop i (its position, or the previous stop's cell)."""
+        if i == 0:
+            return self.pos[bid]
+        prev = stops[i - 1]
+        if prev[0] == "P":
+            return prev[4]
+        return self.st.load_cells[prev[1]][0]
+
+    def objective_delta(self, bid, new_stops):
+        old_arr, old_sum = self.route(bid, self.routes[bid])
+        new_arr, new_sum = self.route(bid, new_stops)
         if new_sum == INF:
             return INF
         delta = self.ARRIVAL_W * (new_sum - old_sum)
@@ -306,41 +339,68 @@ class RegretAssigner:
             delta += max(others, new_arr.get(tr, 0)) - max(others, old_arr.get(tr, 0))
         return delta
 
+    def insertions(self, bid, unit):
+        tr, typ = unit
+        stops = self.routes[bid]
+        n = len(stops)
+        last_load = max((i for i, s in enumerate(stops) if s[0] == "L" and s[1] == tr), default=-1)
+        for q1 in range(n + 1):
+            prev = self.stop_cell(bid, stops, q1)
+            if q1 <= last_load:
+                nxt_stop = stops[q1]
+                nxt = nxt_stop[4] if nxt_stop[0] == "P" else self.st.load_cells[nxt_stop[1]][0]
+                choice = self.pick_cell(typ, prev, nxt, tr)
+                if choice:
+                    yield stops[:q1] + (("P", typ, tr, choice[0], choice[1]),) + stops[q1:]
+            else:
+                nxt = None
+                if q1 < n:
+                    s2 = stops[q1]
+                    nxt = s2[4] if s2[0] == "P" else self.st.load_cells[s2[1]][0]
+                choice = self.pick_cell(typ, prev, nxt, tr)
+                if not choice:
+                    continue
+                with_pick = stops[:q1] + (("P", typ, tr, choice[0], choice[1]),) + stops[q1:]
+                if last_load >= 0:  # existing load stop is earlier: drop it, add a new one later
+                    with_pick = with_pick[:last_load] + with_pick[last_load + 1:]
+                    base = q1  # pick moved one step left
+                else:
+                    base = q1 + 1
+                for q2 in range(base, len(with_pick) + 1):
+                    yield with_pick[:q2] + (("L", tr),) + with_pick[q2:]
+
     def best_insertions(self, unit):
-        """Best and second-best (delta, bid, new_picks) over the nearest bots with room."""
+        """Best and second-best (delta, bid, new_route) over the nearest bots with room."""
         tr, typ = unit
         st = self.st
         to_type = self.type_dist.get(typ)
         if to_type is None:
             cells = frozenset(c for i in st.items_by_type.get(typ, ()) for c in st.access[i])
             to_type = self.type_dist[typ] = st.dist_to_set(cells) if cells else {}
-        cands = [b for b in self.bids if len(self.plans[b]) < self.room[b]]
-        cands.sort(key=lambda b: to_type.get(self.plans[b][-1][3] if self.plans[b] else self.pos[b], INF))
+        cands = [b for b in self.bids if self.room[b] > sum(1 for s in self.routes[b] if s[0] == "P")]
+        cands.sort(key=lambda b: to_type.get(self.pos[b], INF))
         best = second = (INF, None, None)
         for bid in cands[: self.NEAREST]:
-            picks = self.plans[bid]
-            for q in range(len(picks) + 1):
-                prev = picks[q - 1][3] if q else self.pos[bid]
-                nxt = picks[q][3] if q < len(picks) else None
-                choice = self.pick_cell(typ, prev, nxt, tr)
-                if choice is None:
-                    continue
-                new = picks[:q] + [(typ, tr, choice[0], choice[1])] + picks[q:]
+            mine = INF, None
+            for new in self.insertions(bid, unit):
                 d = self.objective_delta(bid, new)
-                if d < best[0]:
-                    if best[1] != bid:
-                        second = best
-                    best = (d, bid, new)
-                elif d < second[0] and bid != best[1]:
-                    second = (d, bid, new)
+                if d < mine[0]:
+                    mine = (d, new)
+            if mine[1] is None:
+                continue
+            if mine[0] < best[0]:
+                second = best
+                best = (mine[0], bid, mine[1])
+            elif mine[0] < second[0]:
+                second = (mine[0], bid, mine[1])
         return best, second
 
-    def commit(self, bid, new_picks):
-        old_arr, _ = self.route(bid, self.plans[bid])
+    def commit(self, bid, stops):
+        old_arr, _ = self.route(bid, self.routes.get(bid, ()))
         for tr in old_arr:
             self.arrivals.get(tr, {}).pop(bid, None)
-        self.plans[bid] = new_picks
-        new_arr, _ = self.route(bid, new_picks)
+        self.routes[bid] = stops
+        new_arr, _ = self.route(bid, stops)
         for tr, a in new_arr.items():
             self.arrivals.setdefault(tr, {})[bid] = a
 
@@ -366,56 +426,80 @@ class RegretAssigner:
 
     def total(self):
         j = sum(max(a.values()) for a in self.arrivals.values() if a)
-        j += self.ARRIVAL_W * sum(self.route(b, self.plans[b])[1] for b in self.bids)
+        j += self.ARRIVAL_W * sum(self.route(b, self.routes[b])[1] for b in self.bids)
         return j + self.UNASSIGNED * len(self.open)
 
-    def assign(self, bots, pos, inv, held, remaining, prev_plans, deadline):
+    def remove_pick(self, bid, i):
+        """Drop pick stop i; also drop that truck's load stop if nothing else needs it."""
+        stops = self.routes[bid]
+        tr = stops[i][2]
+        stops = stops[:i] + stops[i + 1:]
+        still = self.held[bid].get(tr, 0) or any(s[0] == "P" and s[2] == tr for s in stops)
+        if not still:
+            stops = tuple(s for s in stops if not (s[0] == "L" and s[1] == tr))
+        self.commit(bid, stops)
+
+    def assign(self, bots, pos, inv, held, remaining, prev_routes, deadline):
         st = self.st
         self.pos = pos
-        self.held = held
+        self.held = {b["id"]: +held[b["id"]] for b in bots}
         self.bids = [b["id"] for b in bots]
+        self.base_load = {b: len(inv[b]) for b in self.bids}
         self.room = {b: CAPACITY - len(inv[b]) for b in self.bids}
         self.type_dist = {}
-        self.plans = {b: [] for b in self.bids}
+        self.routes = {}
         self.arrivals = {}
-        for b in self.bids:
-            self.commit(b, [])
         left = {t: Counter({k: v for k, v in c.items() if v > 0}) for t, c in remaining.items()}
-        # Warm start: keep last round's still-needed pickups in order.
         for b in self.bids:
-            keep = []
-            for item_id, typ, tr in prev_plans.get(b, []):
-                if len(keep) < self.room[b] and left.get(tr, Counter())[typ] > 0 and item_id in st.access:
-                    left[tr][typ] -= 1
-                    keep.append((typ, tr, item_id, min(st.access[item_id], key=lambda c: st.d(pos[b], c))))
-            if keep:
-                self.commit(b, keep)
+            # Warm start: last round's stops that still make sense, else fresh load stops.
+            kept, picks = [], 0
+            for stop in prev_routes.get(b, ()):
+                if stop[0] == "P":
+                    if picks < self.room[b] and left.get(stop[2], Counter())[stop[1]] > 0 and stop[3] in st.access:
+                        left[stop[2]][stop[1]] -= 1
+                        cell = min(st.access[stop[3]], key=lambda c: st.d(pos[b], c))
+                        kept.append(("P", stop[1], stop[2], stop[3], cell))
+                        picks += 1
+                elif stop[1] in self.held[b] or any(s[0] == "P" and s[2] == stop[1] for s in kept):
+                    if ("L", stop[1]) not in kept:
+                        kept.append(stop)
+            for tr in self.held[b]:
+                if ("L", tr) not in kept:
+                    kept.append(("L", tr))
+            for s in [s for s in kept if s[0] == "P"]:
+                if ("L", s[2]) not in kept[kept.index(s):]:
+                    kept.append(("L", s[2]))
+            stops = tuple(kept)
+            if self.route(b, stops)[1] == INF:
+                # Previous order no longer valid: rebuild loads, drop kept picks.
+                for s in kept:
+                    if s[0] == "P":
+                        left[s[2]][s[1]] += 1
+                stops = self.initial(b)
+            elif not prev_routes.get(b):
+                stops = self.initial(b) if not any(s[0] == "P" for s in stops) else stops
+            self.commit(b, stops)
         units = [(tr, typ) for tr, c in left.items() for typ, n in c.items() for _ in range(n)]
         self.open = self.repair(units, deadline)
-        # LNS: destroy a few random pickups, repair, keep if better.
         score = self.total()
         while time.monotonic() < deadline - 0.002:
-            planned = [(b, i) for b in self.bids for i in range(len(self.plans[b]))]
+            planned = [(b, i) for b in self.bids for i, s in enumerate(self.routes[b]) if s[0] == "P"]
             if len(planned) < 2:
                 break
-            saved = ({b: list(p) for b, p in self.plans.items()},
-                     {t: dict(a) for t, a in self.arrivals.items()}, list(self.open))
-            k = min(len(planned), 3)
-            chosen = self.rng.sample(planned, k)
+            saved = (dict(self.routes), {t: dict(a) for t, a in self.arrivals.items()}, list(self.open))
+            chosen = self.rng.sample(planned, min(len(planned), 3))
             removed = []
             for b, i in sorted(chosen, key=lambda x: -x[1]):
-                p = self.plans[b][i]
-                removed.append((p[1], p[0]))
-                self.commit(b, self.plans[b][:i] + self.plans[b][i + 1:])
+                s = self.routes[b][i]
+                removed.append((s[2], s[1]))
+                self.remove_pick(b, i)
             self.open = self.repair(removed + self.open, deadline)
             new_score = self.total()
             if new_score < score - 1e-9:
                 score = new_score
             else:
-                plans, arrivals, self.open = saved
-                self.plans = plans
-                self.arrivals = arrivals
-        return {b: [[p[2], p[0], p[1]] for p in picks] for b, picks in self.plans.items()}
+                self.routes, self.arrivals, self.open = saved
+        return self.routes
 
 
 class SoloPlanner:
@@ -498,6 +582,7 @@ class Brain:
         self.last_seen: dict[int, tuple] = {}
         self.rng = random.Random(7)
         self.solo_planner = None
+        self.routes: dict[int, tuple] = {}  # bot id -> stops from RegretAssigner
         self.stock_target: dict[int, tuple] = {}  # bot id -> (item id, type) being stocked
         self.history: dict[int, deque] = {}
         self.prev_pos: dict[int, tuple | None] = {}
@@ -933,9 +1018,10 @@ class Brain:
         self.held_pref = commit
 
         if ASSIGN == "regret" and len(bots) >= REGRET_MIN_BOTS:
-            self.plans = RegretAssigner(st, ready, self.rng).assign(
-                bots, pos, inv, held, remaining, self.plans, deadline=t0 + ASSIGN_BUDGET
+            self.routes = RegretAssigner(st, ready, self.rng).assign(
+                bots, pos, inv, held, remaining, self.routes, deadline=t0 + ASSIGN_BUDGET
             )
+            self.plans = {b: [[s[3], s[1], s[2]] for s in r if s[0] == "P"] for b, r in self.routes.items()}
         else:
             # 2. Keep still-valid planned pickups.
             for b in bots:
@@ -1000,19 +1086,26 @@ class Brain:
                 intents[bid] = ("act", {"bot": bid, "action": "load"})
                 continue
             plan = self.plans[bid]
-            if plan:
+            route = self.routes.get(bid) if ASSIGN == "regret" else None
+            first_load = route[0][1] if route and route[0][0] == "L" and held[bid].get(route[0][1]) else None
+            if plan and first_load is None:
                 _item_id, typ, _tr = plan[0]
                 adjacent = [i for i in st.items_by_type.get(typ, ()) if p in st.access[i]]
                 if adjacent:
                     intents[bid] = ("act", {"bot": bid, "action": "pick_up", "item_id": adjacent[0]})
                     plan.pop(0)
+                    if route and route[0][0] == "P":
+                        self.routes[bid] = route[1:]
                 else:
                     intents[bid] = ("go", set(st.access[plan[0][0]]), 2, 1)
                 continue
             if held[bid]:
-                closing = {t for t in held[bid] if sum(max(0, n) for n in remaining[t].values()) == 0}
-                _, order, _ = self.route_time(p, [], set(held[bid]), ready, closing)
-                tr = order[0]
+                if first_load is not None:
+                    tr = first_load
+                else:
+                    closing = {t for t in held[bid] if sum(max(0, n) for n in remaining[t].values()) == 0}
+                    _, order, _ = self.route_time(p, [], set(held[bid]), ready, closing)
+                    tr = order[0]
                 cells = st.load_cells[tr]
                 dd, _ = st.d_load(p, tr)
                 if p in cells:

@@ -151,6 +151,16 @@ thinking per 500-round Nightmare game (limit 5 min).
 jobs by a wide margin. Earlier "spread work across more bots" experiments failed because
 they changed job sizes blindly; this one decides who carries what from the objective.
 
+### Pickup-and-delivery stop insertion (2026-10-29) — **enabled**
+
+Closer to Chen et al. (arXiv:2110.14891): routes are stop sequences; a unit's pickup and its
+truck's load stop are inserted at the best positions (capacity checked at every stop), so a bot
+can unload at a docked truck before picking for another. Diagnosis before: at docking 95% of a
+truck's units were already carried (median 7 cells away) yet orders waited a median 23 rounds,
+because "all picks before all loads" made carriers detour first (`tools/atdock.py`).
+Paired Nightmare: +17.1 ± 15.6 (seeds 301–312), +14.4 ± 17.4 (313–324); Hard −0.6 ± 8.4,
+Expert +2.0 ± 10.0.
+
 ### Easy: exact lookahead planner (2026-10-29) — **enabled**
 
 `SoloPlanner` in `bot.py`: depth-5 search over stop sequences (pick a type at a specific
@@ -188,6 +198,7 @@ Stocked bots lose capacity and crowd the area near the bays. Off (`STOCK = 0`).
 | Sticky carried-item commitments | Sum 1210 → 1249 (Nightmare +33) |
 | Parking excludes shelf-access cells; +0.5 cost on bay-row cells passed through | Sum 1249 → 1309 |
 | Closing-aware jobs (`338a8e0`): charge delay in reaching a truck whose remaining items are all claimed (Expert/Nightmare), fuller bundles on Easy (`FILL` 0.75) | Simulator 50 seeds: +22.2 sum (Easy +4.3, Expert +4.8, Nightmare +13.1); held-out seeds 51–100: +21.8 |
+| Stop-insertion routes (load before next pick) | Nightmare ≈ +16 (24 seeds), others flat |
 | Easy lookahead planner (SoloPlanner) | Easy +30.5 ± 5.9 (12 seeds) |
 | Regret-insertion assignment + LNS (arXiv:2110.14891), truck completion-time objective | Held-out: Medium +18, Hard +34, Expert +33, Nightmare +81 |
 | Leave staging when `ready - distance ≤ 14` (was 4) | Sum 1309 → 1331.5; 25 and 99 gave 1327.8 |
