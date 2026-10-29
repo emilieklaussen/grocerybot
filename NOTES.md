@@ -215,9 +215,11 @@ Hard −1.2 ± 15.0, **Expert +28.8 ± 8.2**, Nightmare +19.6 ± 23.2. Larger as
 
 ## Next plans (updated 2026-10-29)
 
+Status marks: ✅ done/tried · ⏳ in progress · ⬜ not done.
+
 Ordered by expected gain per hour, based on the measurements above.
 
-1. **Multiagent rollout for Medium/Hard** (robot-throughput-bound stores). Bertsekas,
+1. ⬜ NOT DONE **Multiagent rollout for Medium/Hard** (robot-throughput-bound stores). Bertsekas,
    *Multiagent Rollout Algorithms and Reinforcement Learning* (2020; constrained version
    arXiv:2002.07407) and Garces, Bhattacharya, Bertsekas, Gil, arXiv:2211.14983 / 2311.01534
    (rollout for vehicles serving stochastic requests). Plan: a fast abstract model inside the
@@ -225,18 +227,18 @@ Ordered by expected gain per hour, based on the measurements above.
    base policy (regret insertion without LNS), then one-robot-at-a-time rollout over the top-K
    candidate next jobs with a 30–40 round horizon and a few sampled futures. The rollout
    guarantee (no worse than the base policy) makes it safe to try. Needs per-round time checks.
-2. ~~LNS operators~~ — tested: destroy-5 and destroy-worst both worse (see table). Keep 3-random.
-3. **Joint batching + routing with congestion**: iterated local search from the order-picking
+2. ✅ TRIED, REJECTED — LNS operators tested: destroy-5 and destroy-worst both worse (see table). Keep 3-random.
+3. ⬜ NOT DONE **Joint batching + routing with congestion**: iterated local search from the order-picking
    literature (integrated batching, routing and picker scheduling, EJOR 2019,
    DOI 10.1016/j.ejor.2019.03.012; Torrealba-González et al., joint batching and routing with
    congestion, HAL hal-03595306). Idea: penalise routes that share 1-wide aisles at the same time.
-4. **Bay approach on Nightmare**: carriers reach the bay row late (to-truck legs 1.4–1.5× shortest path).
+4. ⬜ NOT DONE **Bay approach on Nightmare**: carriers reach the bay row late (to-truck legs 1.4–1.5× shortest path).
    Try reserving load cells per carrier (time-slot booking) and letting the robot that completes
    an order go first.
-5. **Easy planner**: depth 6 with pruning, speculative picks when the next order is not yet shown.
-6. **Per-store tuning** of HORIZON, ROW_TAX, STAGE_MARGIN, ARRIVAL_W, NEAREST on 30+ simulator
+5. ⬜ NOT DONE **Easy planner**: depth 6 with pruning, speculative picks when the next order is not yet shown.
+6. ⏳ IN PROGRESS **Per-store tuning** of HORIZON, ROW_TAX, STAGE_MARGIN, ARRIVAL_W, NEAREST on 30+ simulator
    seeds (the rules and layouts are fixed, so per-store settings are legitimate).
-7. **Ranked games**: the leaderboard keeps each store's best, so after any confirmed improvement play
+7. ✅ ONGOING **Ranked games**: the leaderboard keeps each store's best, so after any confirmed improvement play
    that store several times (Nightmare varies by about ±30 per game).
 
 ## What worked
@@ -287,9 +289,9 @@ Ordered by expected gain per hour, based on the measurements above.
 
 ## Ideas not yet tried
 
-- Easy: exhaustive route search for the single bot (currently about even with the starter).
-- Insertion-based assignment that minimises each truck's completion time.
-- Per-store tuning of `ROW_TAX` / `STAGE_MARGIN` / `HORIZON` with more seeds.
+- ✅ DONE Easy: exhaustive route search for the single bot → `SoloPlanner` (+30.5).
+- ✅ DONE Insertion-based assignment that minimises each truck's completion time → `RegretAssigner`.
+- ⏳ IN PROGRESS Per-store tuning of `ROW_TAX` / `STAGE_MARGIN` / `HORIZON` with more seeds.
 
 ## Tooling
 
@@ -310,51 +312,51 @@ the bigger stores have the most room.
 
 ### Phase 1 — Measure better (before more tuning)
 
-1. **Local simulator** in `tools/sim.py` that implements the published rules (PROTOCOL.md):
+1. ✅ DONE **Local simulator** in `tools/sim.py` that implements the published rules (PROTOCOL.md):
    ID-order moves, spawn exemption, pickup adjacency, load rules, truck cycle with the documented
    away-time ranges. Validate it by replaying recorded games (`~/.local/share/grocerybot/runs/`)
    and checking positions and scores match round for round. Use it only for evaluation —
    the bot itself must still use only the public state.
-2. **Many seeds**: with the simulator, run 50+ order/truck seeds per store so ±5-point
+2. ✅ DONE **Many seeds**: with the simulator, run 50+ order/truck seeds per store so ±5-point
    changes are detectable. The CLI suites give only 7 seeds per store; keep them as the
    final check before an online game.
-3. **Regression gate**: `bench2.sh` must not drop any store by more than its noise band.
+3. ✅ DONE (paired `tools/compare.py` instead) **Regression gate**: `bench2.sh` must not drop any store by more than its noise band.
    Record every experiment in this file (worked / did not work).
 
 ### Phase 2 — Delivery speed on big stores (largest expected gain)
 
-1. **Load-cell scheduling**: book each truck's 3 load cells in time slots, so robots arrive in
+1. ⬜ NOT DONE **Load-cell scheduling**: book each truck's 3 load cells in time slots, so robots arrive in
    order instead of crowding row 1. Order the queue so the robot that completes the order goes
    last, and every robot leaves the cell right after loading.
-2. **Completion-time assignment**: replace the per-robot points-per-round greedy with
+2. ✅ DONE (`RegretAssigner`, Medium +18 … Nightmare +81) **Completion-time assignment**: replace the per-robot points-per-round greedy with
    insertion that minimises each truck's finish time. A unit goes to the robot that delivers it
    earliest, counting the delay it adds to that robot's other units. Prefer finishing nearly
    complete trucks.
-3. **Better collision resolution**: try PIBT (priority inheritance with backtracking) or
+3. ✅ TRIED, REJECTED (PIBT much worse; see Phase 2 notes) **Better collision resolution**: try PIBT (priority inheritance with backtracking) or
    LaCAM-style one-step planning instead of windowed A* with restarts. These are built for many
    agents in narrow corridors. Keep the ID-order move rule exact.
-4. **Traffic rules**: one-way aisles/lanes per store (fixed layouts make this cheap to
+4. ✅ TRIED (guidance-graph lanes: no gain; bay-row tax 0.5 kept) **Traffic rules**: one-way aisles/lanes per store (fixed layouts make this cheap to
    hand-tune), plus the bay-row tax per store.
-5. **Smarter waiting**: robots waiting for a truck that is still away take the nearest free cell
+5. ✅ PARTLY DONE (staging cells + 14-round margin; central parking on Expert/Nightmare) **Smarter waiting**: robots waiting for a truck that is still away take the nearest free cell
    that blocks nobody, which could be in an aisle, and avoid the bay row until their slot.
 
 ### Phase 3 — Small stores
 
-1. **Easy (1 robot)**: exact or beam search over sequences of stops (pick type X / load truck T)
+1. ✅ DONE (Easy ≈ 182 in simulator) **Easy (1 robot)**: exact or beam search over sequences of stops (pick type X / load truck T)
    across both trucks' known orders, including orders visible while a truck is away. Target
    ~180+.
-2. **Medium (3 robots)**: the same search per robot inside the Phase 2 assignment, plus
+2. ✅ TRIED, NO GAIN (multi-bot sequential lookahead ≈ regret assigner) **Medium (3 robots)**: the same search per robot inside the Phase 2 assignment, plus
    avoiding conflicts on the shared row.
-3. **Speculative picks**: an idle robot with an empty inventory picks common item types for
+3. ✅ TRIED, REJECTED (anticipatory stocking hurt Hard/Nightmare) **Speculative picks**: an idle robot with an empty inventory picks common item types for
    orders not yet announced. Test carefully: items can't be dropped.
 
 ### Phase 4 — Tuning and robustness
 
-1. Per-store parameters (`HORIZON`, `ROW_TAX`, `STAGE_MARGIN`, staging set size, job size)
+1. ⏳ IN PROGRESS Per-store parameters (`HORIZON`, `ROW_TAX`, `STAGE_MARGIN`, staging set size, job size)
    tuned on simulator seeds, then confirmed on the CLI suites.
-2. Keep each round under ~0.2 s for network margin (now ~7 ms on Nightmare), so heavier
+2. ✅ DONE (worst ~0.33 s Easy, ~0.25 s Nightmare; 0 timeouts) Keep each round under ~0.2 s for network margin (now ~7 ms on Nightmare), so heavier
    search is affordable.
-3. Fuzz the bot against odd states (missing order, `null` orders, truck `leaving`) so it never
+3. ⬜ NOT DONE (exceptions fall back to wait) Fuzz the bot against odd states (missing order, `null` orders, truck `leaving`) so it never
    crashes or times out.
 
 ### Phase 5 — Using online games
@@ -362,7 +364,7 @@ the bigger stores have the most room.
 - Ranked games use private scenarios. The leaderboard keeps the best game, so after a real
   improvement, play each affected store a few times (scores vary ±30 by seed on Nightmare).
   Stay well within 50/day and only replay after a measured improvement.
-- Log every online game in the table above with the commit it ran.
+- ✅ ONGOING Log every online game in the table above with the commit it ran.
 
 ### Network domains that would help
 
