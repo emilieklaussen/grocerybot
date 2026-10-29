@@ -111,6 +111,38 @@ trucks wait 20–30 rounds after docking for their last item (`tools/lastitem.py
 should target that (e.g. completion-time-aware assignment from the pickup-and-delivery
 literature), not path finding.
 
+### Phase 2 — regret-insertion item assignment (2026-10-29) — **enabled**
+
+Paper: Chen, Alonso-Mora, Bai, Harabor, Stuckey, *Integrated Task Assignment and Path Planning for
+Capacitated Multi-Agent Pickup and Delivery*, IEEE RA-L 2021 (arXiv:2110.14891): marginal-cost
+insertion of tasks into capacitated robot routes, regret-ordered (RMCA), improved by Large
+Neighbourhood Search. Implemented as `RegretAssigner` in `bot.py` with our own objective:
+sum over trucks of the round the last unit arrives + 0.1 × every unit's arrival + 400 per
+unassigned unit. Warm-started from last round's plans; 8 nearest bots per unit; LNS
+destroy-3-random/repair until a 0.15 s per-round budget. Used on Medium–Nightmare
+(`REGRET_MIN_BOTS = 3`); Easy keeps the rate assigner (−0.5 ± 3.9, no gain).
+
+Also reviewed another participant's public bot, github.com/aleamu27/grocerybot (tour auction
+over all ≤3-item combinations, WHCA*/CBS router, CMA-ES-tuned guidance). It has no license,
+so only ideas were taken, not code.
+
+Paired simulator results vs the rate assigner:
+
+| Store | Seeds 1–30 | Held-out 201–215 |
+|---|---|---|
+| Easy | −0.5 ± 3.9 (not used) | — |
+| Medium | **+19.2 ± 5.1** | **+18.1 ± 5.5** (196.5 → 214.6) |
+| Hard | **+33.4 ± 6.3** | **+34.0 ± 8.8** (212.4 → 246.4) |
+| Expert | **+30.0 ± 4.7** | **+33.1 ± 8.6** (219.1 → 252.2) |
+| Nightmare | **+73.9 ± 17.4** (19 seeds) | **+81.0 ± 17.6** (539.3 → 620.3) |
+
+No timeouts or errors; worst reply 232 ms (limit 2 s). Cost: ~0.15 s per round, ≈75 s of
+thinking per 500-round Nightmare game (limit 5 min).
+
+**Lesson:** a global assignment that minimises truck completion time beats per-bot greedy
+jobs by a wide margin. Earlier "spread work across more bots" experiments failed because
+they changed job sizes blindly; this one decides who carries what from the objective.
+
 ## What worked
 
 | Change | Effect |
@@ -124,6 +156,7 @@ literature), not path finding.
 | Sticky carried-item commitments | Sum 1210 → 1249 (Nightmare +33) |
 | Parking excludes shelf-access cells; +0.5 cost on bay-row cells passed through | Sum 1249 → 1309 |
 | Closing-aware jobs (`338a8e0`): charge delay in reaching a truck whose remaining items are all claimed (Expert/Nightmare), fuller bundles on Easy (`FILL` 0.75) | Simulator 50 seeds: +22.2 sum (Easy +4.3, Expert +4.8, Nightmare +13.1); held-out seeds 51–100: +21.8 |
+| Regret-insertion assignment + LNS (arXiv:2110.14891), truck completion-time objective | Held-out: Medium +18, Hard +34, Expert +33, Nightmare +81 |
 | Leave staging when `ready - distance ≤ 14` (was 4) | Sum 1309 → 1331.5; 25 and 99 gave 1327.8 |
 
 ## What did not work
