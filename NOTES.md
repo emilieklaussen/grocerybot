@@ -33,8 +33,46 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | 2026-10-29 | Hard | `c026274` | **229** | 25 | 104 | Run id `be78ef51-596a-4e8b-971f-5de8f5b5b999` |
 | 2026-10-29 | Expert | `c026274` | **252** | 24 | 132 | Run id `b830e152-bb71-4f39-956b-4d1f5b6cabbb` |
 | 2026-10-29 | Nightmare | `c026274` | **624** | 58 | 334 | Run id `b16f1983-5036-452c-bf53-83b5b0e58927` |
+| 2026-10-29 11:29 | Nightmare | `e73130e` | **630** | 61 | 325 | Run id `4156a72a-24e5-436d-a489-a865420fa0f4` |
+| 2026-10-29 11:33 | Expert | `e73130e` | **239** | 23 | 124 | Run id `6ab93cea-bc5f-4c73-b433-45e7f5a20020` |
+| 2026-10-29 11:37 | Hard | `573f330` | **247** | 27 | 112 | Run id `0eb4f7ef-19a2-4012-806b-33f40789c819` |
+| 2026-10-29 11:41 | Medium | `573f330` | **206** | 23 | 91 | Run id `018aec0e-1ce7-4fb6-98ce-b1917ade5a46` |
+| 2026-10-29 11:46 | Nightmare | `573f330` | **605** | 56 | 325 | Run id `be73f532-eb5a-4c75-8ad2-828116ed63d4` |
+| 2026-10-29 11:50 | Expert | `e69ad30` | **236** | 23 | 121 | Run id `869b54f7-a9b0-47fa-b9da-0e3db01623f8` |
+| 2026-10-29 11:55 | Hard | `e69ad30` | **262** | 30 | 112 | Run id `0d034cc4-5e44-4f58-857b-4010702e4015` |
+| 2026-10-29 11:58 | Medium | `e69ad30` | **243** | 27 | 108 | Run id `d0147f42-55c7-4026-883f-050f8d03440e` |
+| 2026-10-29 12:02 | Easy | `e69ad30` | **179** | 21 | 74 | Run id `2ae6274e-51f3-4a8c-a2f2-9ed1e5cc3a95` |
+| 2026-10-29 12:07 | Nightmare | `e69ad30` | **663** | 62 | 353 | Run id `0699978c-26e1-435d-8a3c-6391974ce58b` |
+| 2026-10-29 12:11 | Expert | `e69ad30` | **251** | 24 | 131 | Run id `6a4db877-17d5-485d-b107-d7e55631b50f` |
+| 2026-10-29 12:15 | Hard | `e69ad30` | **221** | 24 | 101 | Run id `676e3326-a11f-40b9-a795-9d15dd49982a` |
+| 2026-10-29 12:20 | Medium | `e69ad30` | **212** | 23 | 97 | Run id `f3273fb8-51e8-476f-bc41-968229187446` |
+| 2026-10-29 12:25 | Nightmare | `e849835` | **605** | 57 | 320 | Run id `7306dd81-c89a-402a-9d28-544d6725f48a` |
+| 2026-10-29 12:29 | Expert | `e849835` | **233** | 23 | 118 | Run id `e13c0bf0-6e2d-402c-9cf4-e2335e0b5c5a` |
+| 2026-10-29 12:33 | Hard | `e849835` | **240** | 27 | 105 | Run id `71629e12-3c95-415d-9941-23c1514b7932` |
+| 2026-10-29 12:37 | Medium | `e849835` | **217** | 23 | 102 | Run id `79b4e0d9-be47-4d43-9cba-547883f04b8b` |
+| 2026-10-29 12:41 | Easy | `e849835` | **178** | 21 | 73 | Run id `31153de9-862a-47ae-9e93-fc85c0eeb7a6` |
+| 2026-10-29 12:46 | Nightmare | `e849835` | **577** | 54 | 307 | Run id `3d49bdee-68d1-4e99-88ca-873549ffee6e` |
+| 2026-10-29 12:50 | Expert | `9da9b72` | **270** | 26 | 140 | Run id `68ab7ada-ea98-432f-89e0-5bc98bb1d599` |
+| 2026-10-29 12:54 | Hard | `9da9b72` | **241** | 26 | 111 | Run id `7bbc3327-bb45-48bc-a100-47a20c469b05` |
+| 2026-10-29 12:58 | Medium | `9da9b72` | **218** | 24 | 98 | Run id `4769f3f3-a75b-4461-a64b-d68aed98e5d3` |
+| 2026-10-29 13:03 | Nightmare | `e26cbb3` | **626** | 60 | 326 | Run id `b02d6d9c-e63b-4fc9-9288-02cbc690fc16` |
+| 2026-10-29 13:07 | Expert | `b2f7063` | **279** | 27 | 144 | Run id `c6de4a1f-9e7d-4718-a4c4-f869ab686096` |
+| 2026-10-29 13:11 | Hard | `b2f7063` | **239** | 26 | 109 | Run id `00c1af9b-0907-4d57-99b7-cf20f4cb35a2` |
+| 2026-10-29 13:15 | Medium | `b2f7063` | **245** | 27 | 110 | Run id `f366e8b1-abbe-4a7a-a5c6-18b67b2f2dbf` |
+| 2026-10-29 13:19 | Easy | `7b0f3de` | **171** | 20 | 71 | Run id `ca07aa4f-206f-4da0-89df-32534fef4167` |
+| 2026-10-29 13:24 | Nightmare | `7b0f3de` | **622** | 59 | 327 | Run id `a91c1145-e7fe-4436-a900-b719308d8804` |
+| 2026-10-29 13:36 | Nightmare | `7b0f3de` | **662** | 62 | 352 | Run id `4de58c32-db6d-4093-bef0-38b19405db4f` |
+| 2026-10-29 13:40 | Expert | `fb1ba4c` | **276** | 26 | 146 | Run id `0d508cce-c50d-4464-895d-2680d50092ce` |
+| 2026-10-29 13:44 | Hard | `8d3e400` | **266** | 29 | 121 | Run id `723ce2a4-f1b3-4cd3-89cd-2758f6821fd4` |
+| 2026-10-29 13:48 | Medium | `8d3e400` | **217** | 24 | 97 | Run id `428fedf5-8bde-4b06-9ad3-a3821cdf4c52` |
+| 2026-10-29 13:53 | Nightmare | `221c763` | **604** | 56 | 324 | Run id `1679faba-c6ba-4cd7-97d6-2a2cb21f2dd9` |
+| 2026-10-29 13:57 | Expert | `f9eed22` | **275** | 28 | 135 | Run id `6271e878-a89f-4ec1-b209-179ef844b075` |
+| 2026-10-29 14:01 | Hard | `f9eed22` | **266** | 29 | 121 | Run id `31e573f9-dab7-42f3-be30-2c443749e75b` |
+| 2026-10-29 14:05 | Medium | `12ae0a7` | **218** | 24 | 98 | Run id `441e1a8e-3b0c-449f-ae6e-c3d936a4aeec` |
+| 2026-10-29 14:09 | Easy | `12ae0a7` | **188** | 22 | 78 | Run id `c0ef3ea7-6440-4f3f-98cc-dfa4134a23fa` |
+| 2026-10-29 14:14 | Nightmare | `12ae0a7` | **624** | 59 | 329 | Run id `b4d6921e-dc67-4c9d-8c06-e70aad849b1b` |
 
-Best per store: Easy 170 · Medium 237 · Hard 240 · Expert 252 · Nightmare 624. Total 1523 (rank #115).
+Best per store (2026-10-29 14:15 UTC): .
 
 Leaderboard #1 per store on 2026-10-29: Easy 216 · Medium 348 · Hard 354 · Expert 389 · Nightmare 1020 (overall #1: 2308). Gap to #1 overall: 785.
 
@@ -287,6 +325,7 @@ Ordered by expected gain per hour, based on the measurements above.
 | Assign only units of trucks back within 6 / 12 rounds (Medium/Hard) | Hard −24.2 ± 10.2 / +0.9 ± 8.7 | Pre-picking for away trucks matters |
 | ARRIVAL_W 0.03 / 0.3 in assigner objective (was 0.1) | Medium +3 / +2, Hard −8.5 / +1.2 (noise) | — |
 | Keep only the next planned pickup between rounds (weaker hysteresis) | Medium −10.0 ± 11.4, Expert −10.2 ± 8.0 | Stable plans matter |
+| Assigner considers 4 / 10 nearest bots per unit (was 6) | Nightmare −19.2 ± 17.1 / −5.0 ± 16.9 | 6 stays |
 | Bay-row tax 1.0 | Sum 1299 (Nightmare 528, but one Hard game 151) | 0.5 is safer across stores |
 | Bots waiting on load cells of away trucks | Blocked the top corridor | Replaced by staging cells |
 
