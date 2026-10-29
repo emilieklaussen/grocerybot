@@ -284,6 +284,7 @@ Ordered by expected gain per hour, based on the measurements above.
 | A* horizon 12 (was 18) | Medium −12.5 ± 14.0, Hard +4.1 ± 9.8 | — |
 | Easy planner depth 6 (2 cells/type) | −0.2 ± 3.4, worst reply 630 ms | Depth 5 is enough |
 | Load-cell booking (distinct cell per carrier, extras wait in staging) | Expert −13.5 ± 11.6, Nightmare −39.9 ± 17.5 | Fixed cells remove flexibility at the bay |
+| Assign only units of trucks back within 6 / 12 rounds (Medium/Hard) | Hard −24.2 ± 10.2 / +0.9 ± 8.7 | Pre-picking for away trucks matters |
 | Bay-row tax 1.0 | Sum 1299 (Nightmare 528, but one Hard game 151) | 0.5 is safer across stores |
 | Bots waiting on load cells of away trucks | Blocked the top corridor | Replaced by staging cells |
 
