@@ -232,11 +232,11 @@ Ordered by expected gain per hour, based on the measurements above.
    literature (integrated batching, routing and picker scheduling, EJOR 2019,
    DOI 10.1016/j.ejor.2019.03.012; Torrealba-González et al., joint batching and routing with
    congestion, HAL hal-03595306). Idea: penalise routes that share 1-wide aisles at the same time.
-4. ⬜ NOT DONE **Bay approach on Nightmare**: carriers reach the bay row late (to-truck legs 1.4–1.5× shortest path).
+4. ⏳ IN PROGRESS (load-cell booking under test) **Bay approach on Nightmare**: carriers reach the bay row late (to-truck legs 1.4–1.5× shortest path).
    Try reserving load cells per carrier (time-slot booking) and letting the robot that completes
    an order go first.
-5. ⬜ NOT DONE **Easy planner**: depth 6 with pruning, speculative picks when the next order is not yet shown.
-6. ⏳ IN PROGRESS **Per-store tuning** of HORIZON, ROW_TAX, STAGE_MARGIN, ARRIVAL_W, NEAREST on 30+ simulator
+5. ✅ TRIED, NO GAIN (depth 6 = −0.2 ± 3.4) **Easy planner**: depth 6 with pruning, speculative picks when the next order is not yet shown.
+6. ✅ PARTLY DONE (ROW_TAX, STAGE_MARGIN, HORIZON, ASSIGN_BUDGET: current values are best of those tried) **Per-store tuning** of HORIZON, ROW_TAX, STAGE_MARGIN, ARRIVAL_W, NEAREST on 30+ simulator
    seeds (the rules and layouts are fixed, so per-store settings are legitimate).
 7. ✅ ONGOING **Ranked games**: the leaderboard keeps each store's best, so after any confirmed improvement play
    that store several times (Nightmare varies by about ±30 per game).
@@ -278,6 +278,11 @@ Ordered by expected gain per hour, based on the measurements above.
 | LNS destroy group 5 / destroy-worst 50% (Chen et al.) | Expert −11.9 ± 6.7 / −10.5 ± 11.3, Nightmare +2 / −13 | Fewer LNS iterations fit in the 0.15 s budget |
 | Multi-bot sequential lookahead (Medium) | ≈ 0 vs regret assigner | — |
 | Busy-time weight in assigner objective | Medium +10 ± 15, Hard −14 ± 9 | — |
+| Bay-row tax 1.0 on Expert/Nightmare (seeds 501–508) | Expert −17.4 ± 14.1, Nightmare −28.2 ± 23.9 | 0.5 stays |
+| Staging margin 20 (was 14) | Expert −8.6, Nightmare −14.6 (noise) | — |
+| Bay-row tax 0.25 / 1.0 on Medium/Hard | −0.1…−3.2 (noise) | — |
+| A* horizon 12 (was 18) | Medium −12.5 ± 14.0, Hard +4.1 ± 9.8 | — |
+| Easy planner depth 6 (2 cells/type) | −0.2 ± 3.4, worst reply 630 ms | Depth 5 is enough |
 | Bay-row tax 1.0 | Sum 1299 (Nightmare 528, but one Hard game 151) | 0.5 is safer across stores |
 | Bots waiting on load cells of away trucks | Blocked the top corridor | Replaced by staging cells |
 
