@@ -34,6 +34,7 @@ GUIDE_FLIP = _tune("GUIDE_FLIP", 0)
 MOVER = _tune("MOVER", "astar")  # "astar" (windowed space-time A*) or "pibt"
 ASSIGN = _tune("ASSIGN", "regret")  # "regret" (RegretAssigner) or "rate" (greedy points-per-round jobs)
 ASSIGN_BUDGET = _tune("ASSIGN_BUDGET", 0.15)  # seconds per round for regret insertion + LNS
+CENTRAL_PARK = _tune("CENTRAL_PARK", 1)  # idle bots wait at central cells
 SOLO = _tune("SOLO", 1)  # exact lookahead planner on one-bot stores
 STOCK = _tune("STOCK", 0)  # max stocked items per idle bot (0 = off)
 STOCK_PER_TYPE = _tune("STOCK_PER_TYPE", 1)  # fleet-wide stock target per item type
@@ -91,6 +92,13 @@ class Store:
         if len(self.parking) < len(state["bots"]) + 4:
             self.parking = {c for c in self.walk if c[1] not in near} or set(self.walk)
         self.load_row = {c for c in self.walk if c[1] in load_rows}
+        # Idle bots wait centrally: the parking cells with the smallest mean distance to
+        # every shelf-side cell, so the next pickup is close wherever it is.
+        access_all = sorted({c for cells in self.access.values() for c in cells})
+        sample = access_all[:: max(1, len(access_all) // 40)]
+        dists = [self.bfs([a]) for a in sample]
+        central = sorted(self.parking, key=lambda c: sum(d.get(c, 99) for d in dists))
+        self.central_park = set(central[: max(4, 2 * len(state["bots"]))])
         # Where stocked bots wait: the parking cells nearest any bay.
         to_bays = self.bfs(list(self.all_load_cells))
         ranked = sorted((c for c in self.parking if c in to_bays), key=lambda c: to_bays[c])
@@ -1127,7 +1135,7 @@ class Brain:
                 else:
                     intents[bid] = ("go", set(st.access[item_id]), 2, 3)
                 continue
-            park = st.stock_park if STOCK and inv[bid] else st.parking
+            park = st.stock_park if STOCK and inv[bid] else (st.central_park if CENTRAL_PARK else st.parking)
             if p in park:
                 intents[bid] = ("go", {p} | {n for n in st.nbrs[p] if n in park}, HORIZON + 2, 4)
             else:

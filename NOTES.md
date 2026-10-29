@@ -185,6 +185,15 @@ Paired, seeds 301–312:
 
 Stocked bots lose capacity and crowd the area near the bays. Off (`STOCK = 0`).
 
+### Central parking for idle bots (2026-10-29) — **enabled on Expert/Nightmare**
+
+Idle bots wait at the parking cells with the smallest mean distance to all shelf-side cells
+instead of the nearest parking cell (idle-vehicle positioning toward expected demand:
+Ichoua, Gendreau, Potvin, *Exploiting Knowledge About Future Demands for Real-Time Vehicle
+Dispatching*, Transportation Science 40(2), 2006). Paired, seeds 501–508:
+Hard −1.2 ± 15.0, **Expert +28.8 ± 8.2**, Nightmare +19.6 ± 23.2. Larger assigner budget
+(0.3 s): Expert −2.9, Nightmare −4.9 (not used).
+
 ### Other participants and the leaderboard (2026-10-29)
 
 - **Leaderboard #1 is likely from an older ruleset.** The championship rules
@@ -217,6 +226,7 @@ Stocked bots lose capacity and crowd the area near the bays. Off (`STOCK = 0`).
 | Sticky carried-item commitments | Sum 1210 → 1249 (Nightmare +33) |
 | Parking excludes shelf-access cells; +0.5 cost on bay-row cells passed through | Sum 1249 → 1309 |
 | Closing-aware jobs (`338a8e0`): charge delay in reaching a truck whose remaining items are all claimed (Expert/Nightmare), fuller bundles on Easy (`FILL` 0.75) | Simulator 50 seeds: +22.2 sum (Easy +4.3, Expert +4.8, Nightmare +13.1); held-out seeds 51–100: +21.8 |
+| Central parking for idle bots (Expert/Nightmare) | Expert +28.8 ± 8.2, Nightmare +19.6 ± 23.2 |
 | Stop-insertion routes (load before next pick) | Nightmare ≈ +16 (24 seeds), others flat |
 | Easy lookahead planner (SoloPlanner) | Easy +30.5 ± 5.9 (12 seeds) |
 | Regret-insertion assignment + LNS (arXiv:2110.14891), truck completion-time objective | Held-out: Medium +18, Hard +34, Expert +33, Nightmare +81 |
