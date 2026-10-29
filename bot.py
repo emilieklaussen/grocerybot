@@ -34,7 +34,7 @@ GUIDE_FLIP = _tune("GUIDE_FLIP", 0)
 MOVER = _tune("MOVER", "astar")  # "astar" (windowed space-time A*) or "pibt"
 ASSIGN = _tune("ASSIGN", "regret")  # "regret" (RegretAssigner) or "rate" (greedy points-per-round jobs)
 ASSIGN_BUDGET = _tune("ASSIGN_BUDGET", 0.15)  # seconds per round for regret insertion + LNS
-CENTRAL_PARK = _tune("CENTRAL_PARK", 1)  # idle bots wait at central cells
+CENTRAL_PARK = 0  # idle bots wait at central cells (set per store in configure)
 SOLO = _tune("SOLO", 1)  # exact lookahead planner on one-bot stores
 STOCK = _tune("STOCK", 0)  # max stocked items per idle bot (0 = off)
 STOCK_PER_TYPE = _tune("STOCK_PER_TYPE", 1)  # fleet-wide stock target per item type
@@ -46,11 +46,12 @@ FILL = 1.0  # add a pickup while the job's rate stays above FILL x the current r
 def configure(bot_count: int) -> None:
     """Per-store settings, keyed by fleet size (each store has a fixed fleet).
     Tuned on the local simulator; see NOTES.md."""
-    global CLOSE_W, FILL
-    CLOSE_W = 1.0 if bot_count >= 10 else 0.0
-    FILL = 0.75 if bot_count == 1 else 1.0
-    CLOSE_W = _tune("CLOSE_W", CLOSE_W)
-    FILL = _tune("FILL", FILL)
+    global CLOSE_W, FILL, CENTRAL_PARK
+    CLOSE_W = _tune("CLOSE_W", 1.0 if bot_count >= 10 else 0.0)
+    FILL = _tune("FILL", 0.75 if bot_count == 1 else 1.0)
+    CENTRAL_PARK = _tune("CENTRAL_PARK", 1 if bot_count >= 10 else 0)
+
+
 MOVES = {(0, -1): "move_up", (0, 1): "move_down", (-1, 0): "move_left", (1, 0): "move_right"}
 INF = float("inf")
 
@@ -93,7 +94,8 @@ class Store:
             self.parking = {c for c in self.walk if c[1] not in near} or set(self.walk)
         self.load_row = {c for c in self.walk if c[1] in load_rows}
         # Idle bots wait centrally: the parking cells with the smallest mean distance to
-        # every shelf-side cell, so the next pickup is close wherever it is.
+        # every shelf-side cell, so the next pickup is close wherever it is (idle-vehicle
+        # positioning toward expected demand; Ichoua, Gendreau & Potvin, Transp. Sci. 2006).
         access_all = sorted({c for cells in self.access.values() for c in cells})
         sample = access_all[:: max(1, len(access_all) // 40)]
         dists = [self.bfs([a]) for a in sample]
