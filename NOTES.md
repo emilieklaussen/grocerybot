@@ -288,7 +288,7 @@ Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships
    Original description: **Dwell-time breakdown tool** (`tools/dwell.py`): for every order, split D into
    (a) carriers' travel after docking, (b) carriers busy with other trucks first, (c) blocked/
    waiting in traffic, (d) unit not yet picked. Gives the target for steps 2–5.
-2. ⏳ IN PROGRESS **Arrive at docking, not after it.** First test (bay buffer = off-row cells within
+2. ✅ TRIED, NO CONFIRMED GAIN **Arrive at docking, not after it.** First test (bay buffer = off-row cells within
    3 steps of the load cells; step onto a load cell when ready ≤ distance + 2), seeds 501–516:
    **+10.5 ± 9.5** (633.0 → 643.5). Lead 5: −7.1 ± 11.1; radius 2: −5.2 ± 14.6.
    Confirmation, seeds 517–532: lead 2 **+2.4 ± 10.8**, lead 1 +8.1 ± 14.9, radius 4 +7.9 ± 17.6.
@@ -316,7 +316,7 @@ Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships
    +5.9 ± 11.1 alone, −1.5 ± 10.0 with the bay buffer. **Closing carriers first.** Bots whose units finish a docked truck get top path-planning
    priority and are never given new pickups before that load (hard rule, not only CLOSE_W).
    Expected +10…+30.
-4. ⏳ IN PROGRESS (CARRIER_W: cost per distinct bot serving a truck) **Fewer carriers per order.** Concentrate a truck's units on fewer bots (penalty per
+4. ✅ TRIED, NO CLEAR GAIN (CARRIER_W, cost per distinct bot serving a truck; 32 seeds: 3 → +6.2 ± 8.3, 8 → −0.8 ± 11.6) **Fewer carriers per order.** Concentrate a truck's units on fewer bots (penalty per
    extra distinct bot per truck in the assigner objective), so fewer arrivals must line up.
    Expected 0…+30 (bundling earlier hurt when done blindly; here it is per truck only).
 5. ⬜ **Use the idle 40%.** Idle bots act as second carriers for units held by bots that are
@@ -330,6 +330,19 @@ Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships
    best, so after each confirmed improvement spend most of the daily allowance on Nightmare:
    the best of 20 games is ≈ mean + 1.9 sd ≈ **+40** over a single game. Free once the bot
    is fixed; do this every day.
+
+**Status after steps 1–4 (2026-10-29 evening):** the bot is unchanged (`ASSIGN=regret`, central
+parking). Every tweak aimed at bay timing or carrier choice landed within ±10 of the
+baseline on 32 paired seeds (bay buffer, docked-first, travel scaling, uncapped-arrival weight,
+carrier-count penalty); the one that looked positive (+10) failed on fresh seeds. Nightmare
+sd per game is ~23, so ±10 at n = 32 is the noise floor; changes smaller than ~+15 need
+64+ seeds to confirm. Remaining options:
+- Step 7 (best-of-N ranked games on Nightmare) — the only guaranteed gain (~+30–40 on the
+  best score after 20 games). Do it on the next daily allowance.
+- Step 5 (idle bots as second carriers) and step 6 (optimised guidance weights) are still open,
+  with lower expected gains than first estimated, given how flat the response has been.
+- A structural change is likely needed for a large jump (e.g. planning carrier arrival as a
+  joint schedule per truck), not further weight tuning.
 
 Tracking: record D (median/mean dwell), orders, and score per change in this file.
 Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
