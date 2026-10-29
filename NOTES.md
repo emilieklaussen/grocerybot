@@ -225,8 +225,7 @@ Ordered by expected gain per hour, based on the measurements above.
    base policy (regret insertion without LNS), then one-robot-at-a-time rollout over the top-K
    candidate next jobs with a 30–40 round horizon and a few sampled futures. The rollout
    guarantee (no worse than the base policy) makes it safe to try. Needs per-round time checks.
-2. **LNS operators in the assigner**: destroy group size 5 and "destroy worst" (Chen et al.,
-   arXiv:2110.14891, report both beat smaller random groups). Test in progress.
+2. ~~LNS operators~~ — tested: destroy-5 and destroy-worst both worse (see table). Keep 3-random.
 3. **Joint batching + routing with congestion**: iterated local search from the order-picking
    literature (integrated batching, routing and picker scheduling, EJOR 2019,
    DOI 10.1016/j.ejor.2019.03.012; Torrealba-González et al., joint batching and routing with
@@ -274,6 +273,7 @@ Ordered by expected gain per hour, based on the measurements above.
 | PIBT one-step mover (arXiv:1901.11282) | Nightmare 24, Expert 76 (4 seeds) | Can't plan around opposing traffic on 1-wide bay row |
 | Guidance-graph lanes (arXiv:2402.01446) | −17…+3 per store, mostly noise | Traffic isn't the bottleneck here |
 | Anticipatory stocking by idle bots | Hard −7…−9, Nightmare −5…−26 | Uses capacity, crowds bays |
+| LNS destroy group 5 / destroy-worst 50% (Chen et al.) | Expert −11.9 ± 6.7 / −10.5 ± 11.3, Nightmare +2 / −13 | Fewer LNS iterations fit in the 0.15 s budget |
 | Multi-bot sequential lookahead (Medium) | ≈ 0 vs regret assigner | — |
 | Busy-time weight in assigner objective | Medium +10 ± 15, Hard −14 ± 9 | — |
 | Bay-row tax 1.0 | Sum 1299 (Nightmare 528, but one Hard game 151) | 0.5 is safer across stores |
