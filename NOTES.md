@@ -301,7 +301,8 @@ Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships
    (`SLACK_W`) — for trucks still away the objective caps arrival at the return time, so
    "early" and "just in time" look equal and pickups drift late. 32 seeds: SLACK_W 0.5 → +3.2 ± 10.3,
    **2 → +10.0 ± 12.6**, 5 → +8.3 ± 11.5, 2 + bay buffer → +4.7 ± 10.8. Consistent ≈ +9 but
-   not yet significant; confirming SLACK_W = 3 on fresh seeds 533–564.
+   not yet significant. Fresh seeds 533–564, SLACK_W = 3: **−4.9 ± 9.9** → the +9 was noise. Not shipped.
+   Conclusion for step 2: timing/placement tweaks around the bay do not move Nightmare beyond noise.
    Original description: **Arrive at docking, not after it.** Carriers aim to *be on a load cell or within 1–2
    cells of the bay* exactly when the truck docks. Today staging cells are parking cells,
    which on Nightmare are ≥ 8 cells from the bays (aisle cells are excluded as shelf access).
@@ -315,7 +316,7 @@ Steps, in order. Each is paired-tested on ≥ 16 Nightmare seeds before it ships
    +5.9 ± 11.1 alone, −1.5 ± 10.0 with the bay buffer. **Closing carriers first.** Bots whose units finish a docked truck get top path-planning
    priority and are never given new pickups before that load (hard rule, not only CLOSE_W).
    Expected +10…+30.
-4. ⬜ **Fewer carriers per order.** Concentrate a truck's units on fewer bots (penalty per
+4. ⏳ IN PROGRESS (CARRIER_W: cost per distinct bot serving a truck) **Fewer carriers per order.** Concentrate a truck's units on fewer bots (penalty per
    extra distinct bot per truck in the assigner objective), so fewer arrivals must line up.
    Expected 0…+30 (bundling earlier hurt when done blindly; here it is per truck only).
 5. ⬜ **Use the idle 40%.** Idle bots act as second carriers for units held by bots that are
