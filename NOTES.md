@@ -72,7 +72,7 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | 2026-10-29 14:09 | Easy | `12ae0a7` | **188** | 22 | 78 | Run id `c0ef3ea7-6440-4f3f-98cc-dfa4134a23fa` |
 | 2026-10-29 14:14 | Nightmare | `12ae0a7` | **624** | 59 | 329 | Run id `b4d6921e-dc67-4c9d-8c06-e70aad849b1b` |
 
-Best per store (2026-10-29 14:15 UTC): .
+Best per store (2026-10-29 14:15 UTC): Easy 188 · Medium 245 · Hard 266 · Expert 279 · Nightmare 663 | total 1641 | rank 101.
 
 Leaderboard #1 per store on 2026-10-29: Easy 216 · Medium 348 · Hard 354 · Expert 389 · Nightmare 1020 (overall #1: 2308). Gap to #1 overall: 785.
 
