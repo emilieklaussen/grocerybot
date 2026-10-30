@@ -77,6 +77,9 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | 2026-10-29 14:31 | Nightmare | `337650a` | **618** | 59 | 323 | Run id `33a8fbf1-d869-41bc-aefd-6a12da38e57f` |
 | 2026-10-29 14:35 | Expert | `337650a` | **280** | 28 | 140 | Run id `6f424337-adea-425a-b4d5-750350222ede` |
 | 2026-10-29 14:39 | Hard | `337650a` | **257** | 29 | 112 | Run id `463084be-1cdd-46dd-aa6f-087022b9f437` |
+| 2026-10-30 11:47 | Nightmare | `ca68cf6` | **623** | 58 | 333 | Run id `a526eeab-1f85-421e-91ea-8d00afd62c9e` (174s; ran alongside a simulator job — CPU contention) |
+| 2026-10-30 11:50 | Nightmare | `ca68cf6` | **608** | 58 | 318 | Run id `bb00b855-ba86-42bf-9e49-1d6e247818c7` (165s; ran alongside a simulator job — CPU contention) |
+| 2026-10-30 11:53 | Nightmare | `ca68cf6` | **635** | 59 | 340 | Run id `69abe44f-c901-4ef6-8caa-0dce06305b3e` (175s; ran alongside a simulator job — CPU contention) |
 
 Best per store (2026-10-29, end of day): Easy 188 · Medium 245 · Hard 266 · Expert 280 · Nightmare 663 | total **1642** | rank #101. Daily allowance used (50/50).
 
@@ -374,7 +377,9 @@ optimizing solvable priority schemes for decoupled path planning techniques for 
 mobile robots*, Robotics and Autonomous Systems 41(2–3), 2002 (a cheap stand-in for
 priority-based search, Ma et al. AAAI 2019). 32 seeds: **+23.8 ± 11.1** (629.5 → 653.3), worst
 reply 392 ms, 0 timeouts. Fresh seeds 533–564: **+20.3 ± 11.5** (636.4 → 656.8). **Enabled on
-Nightmare** (`PP_TRIES = 4`, `PP_MIN_BOTS = 20`). Expert and more tries not yet tested.
+Nightmare** (`PP_TRIES = 4`, `PP_MIN_BOTS = 20`). Expert, 16 seeds: +0.5 ± 10.7 (not used there).
+Ranked Nightmare with it: 623, 608, 635 — played while simulator jobs used 3 of 4 cores; the bot's
+planning is time-budgeted, so **never run simulations during ranked games**.
 
 Tracking: record D (median/mean dwell), orders, and score per change in this file.
 Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
