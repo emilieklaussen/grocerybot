@@ -344,6 +344,20 @@ sd per game is ~23, so ±10 at n = 32 is the noise floor; changes smaller than ~
 - A structural change is likely needed for a large jump (e.g. planning carrier arrival as a
   joint schedule per truck), not further weight tuning.
 
+### Nightmare structural work (2026-10-30)
+
+**Diagnosis: planning, not execution.** At docking the assigner's own plan already expects the
+last unit a median 16 rounds later (actual 19; execution adds only ~5). Planned lateness
+grows as the truck approaches: 1 round late when the order appears (24–27 rounds out),
+7 at 16–19, 9 at 8–11, 13 at 0–3. Plans slip ~0.5 round per round (robots move ~1.5× slower
+than planned), and strong hysteresis keeps a slipping unit on its original carrier while ~40%
+of bots are idle. (`pred.py`/`pred2.py` probes, seeds 1–2.)
+
+**Change 1 — backup carriers (redundant assignment).** When a truck docked or due within
+6 rounds has a planned finish more than 3 rounds after docking, an idle bot fetches a copy of
+the latest unit's type; whoever reaches the truck first delivers, and the spare copy becomes
+ordinary stock (types are uniform). Testing on 32 seeds.
+
 Tracking: record D (median/mean dwell), orders, and score per change in this file.
 Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
 
