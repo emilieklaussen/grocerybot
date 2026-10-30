@@ -445,6 +445,13 @@ Remaining ideas: an oracle run (planner told the future orders) to measure the t
 a compiled or vectorised search (C extension / numpy) so wider beams or rollouts fit in time.
 A further best score on Easy now mostly comes from variance (mean ≈ 182, sd ≈ 8; best 196).
 
+**Oracle headroom test (2026-10-30):** a copy of the simulator gives each truck a fixed, policy-
+independent sequence of orders and trip times; the planner told every future order scored the
+same as the normal planner on 14 of 16 games and +8/+9 on two (≈ +1 on average). So future
+knowledge is not the gap. Score spread over 44 simulated games: mean 181.8, sd 8.8, max 207
+(one seed). Expected best of N ranked games ≈ mean + sd·√(2 ln N): N = 20 → ~203, N = 50 → ~206.
+A friend's recent 206 is therefore consistent with a bot of about our strength played many times.
+
 Trace finding: the planner sometimes serves only one truck for a whole cycle while the other
 sits docked (seed 3, rounds 0–29), because a 5-stop window cannot see "serve truck B while A is
 away, then A". Bigger searches start to fix it, but must be made faster.
