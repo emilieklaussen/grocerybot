@@ -387,7 +387,8 @@ planning is time-budgeted, so **never run simulations during ranked games**.
 Variants vs the shipped version (32 seeds): 8 orders per round +1.7 ± 12.4; promoting waiting bots
 in alternate tries −8.8 ± 12.5. Role weights in the plan score: equal −6.4 ± 10.1;
 carriers ×10 −4.2 ± 10.8. Shipped settings (4 tries; weights 4/2/1.5/0.5/0.2) stay.
-With the new router: horizon 24 −13.2 ± 11.6, bay-row tax 0.25 **−12.8 ± 8.5**; testing tax 0.75.
+With the new router: horizon 24 −13.2 ± 11.6, bay-row tax 0.25 **−12.8 ± 8.5**, tax 0.75 **−12.7 ± 10.9**.
+Current settings (horizon 18, tax 0.5) remain the best of those tried.
 
 Tracking: record D (median/mean dwell), orders, and score per change in this file.
 Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
