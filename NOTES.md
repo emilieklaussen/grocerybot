@@ -409,6 +409,25 @@ the time the assigner does not use.
 Tracking: record D (median/mean dwell), orders, and score per change in this file.
 Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
 
+## Easy focus (2026-10-30)
+
+Baseline: `SoloPlanner` (depth-5 search, points per round), 32 seeds mean 181.9; noise is small on
+Easy (±2–4 paired), so 16–32 seeds suffice. Per game: ~170 moves, 78 picks, 34 loads (1/3 of loads
+carry a single item), ~18 waits, almost all holding 3 items for a truck that is still away.
+
+| Change (paired vs baseline) | Result |
+|---|---|
+| Opportunity-cost objective, points − λ·rounds (average-reward DP, Bertsekas) λ = 0.4 / 0.6 | +0.6 ± 2.3 / −0.6 ± 2.1 |
+| One speculative pick for unannounced orders, value 0.5 / 1.5 | **−10.7 ± 3.4 / −42.3 ± 3.6** |
+| Discount points from trucks still away (0.8 / 0.6 / 0.4) | −4.4 / −16.0 / −21.0 |
+| Fixed-horizon beam search with sampled future orders (Bent & Van Hentenryck MSA), H = 30, width 40, ranking by points / rate / points − 0.6·t | −25.6 / −5.7 / −5.6 (16 seeds) |
+| Same, λ = 0.8, carried-item value 2 | −3.0 ± 4.4 |
+| Same, H = 40, width 100, 3 cells/type, 4 scenarios | +2.9 ± 3.5, but worst reply 742 ms (too slow) |
+
+Trace finding: the planner sometimes serves only one truck for a whole cycle while the other
+sits docked (seed 3, rounds 0–29), because a 5-stop window cannot see "serve truck B while A is
+away, then A". Bigger searches start to fix it, but must be made faster.
+
 ## Next plans (updated 2026-10-29)
 
 Status marks: ✅ done/tried · ⏳ in progress · ⬜ not done.
