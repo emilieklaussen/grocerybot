@@ -433,7 +433,17 @@ carry a single item), ~18 waits, almost all holding 3 items for a truck that is 
 | Commitment to the chosen stop only (no rollout) | −0.2 ± 2.9 |
 | Rollout with depth-5 base (K = 3, 1 scenario, H = 30) | **−81.6** — 7.6 s replies, timeouts |
 
+| Planner depth 5 with 4 shelf cells/type; depth 4 with 4 cells | −0.4 ± 0.8 (worst reply 916 ms); −9.5 ± 4.9 |
+
 Ranked Easy with the unchanged planner: 196 (new best), 188, 186, 172, 167.
+
+**Easy conclusion (2026-10-30):** nothing beat the depth-5 points-per-round planner. Changing the
+objective, adding speculation, discounting away trucks, beam search with sampled futures, and
+rollout were all neutral or worse; the ones that helped a little needed 0.7–7 s per reply.
+The planner looks close to the best achievable with known orders in Python's time budget.
+Remaining ideas: an oracle run (planner told the future orders) to measure the true headroom;
+a compiled or vectorised search (C extension / numpy) so wider beams or rollouts fit in time.
+A further best score on Easy now mostly comes from variance (mean ≈ 182, sd ≈ 8; best 196).
 
 Trace finding: the planner sometimes serves only one truck for a whole cycle while the other
 sits docked (seed 3, rounds 0–29), because a 5-stop window cannot see "serve truck B while A is
