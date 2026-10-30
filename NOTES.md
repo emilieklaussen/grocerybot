@@ -528,7 +528,8 @@ less wasted robot time. Each step is measured on 32 simulator seeds, then a rank
    Original: **Diagnose the dedicated version** (extend `tools/diag.py`): per bot, rounds idle or waiting
    for its own away truck, single-item loads, and collisions with the other two bots.
    Decides which of the steps below matters most.
-2. ⬜ **Self-balancing help between bots** — bucket-brigade / work-sharing idea (Bartholdi &
+2. ⏳ IN PROGRESS (a bot with nothing to do for its own truck plans on the other trucks' unclaimed
+   items at depth 3/4; owners claim their whole planned sequence) **Self-balancing help between bots** — bucket-brigade / work-sharing idea (Bartholdi &
    Eisenstein, *A production line that balances itself*, Operations Research 44(1), 1996):
    a bot whose own truck is away and whose pre-picks are done takes the nearest open item of
    another truck, then returns to its own. Expected +5…+15 if idle-waiting is common.
@@ -548,7 +549,8 @@ less wasted robot time. Each step is measured on 32 simulator seeds, then a rank
    on 16 seeds, no timeouts — bots chase each other's items; dedication matters. Dropped.
    Original: **Two-truck tours when cheap**: let a bot add one item for a neighbouring truck to a tour
    if it lies on its route (keeps dedication otherwise). Expected 0…+8.
-7. ⏳ IN PROGRESS (width 4 cells/type; depth 6 with 2 cells/type; 16 seeds) **Planner depth/time**: depth 5 costs up to ~0.36 s per round with three bots; a faster
+7. ❌ TRIED, NO GAIN — 4 cells/type: −5.2 ± 3.0 (worst reply 0.9 s); depth 6 with 2 cells/type:
+   −12.1 ± 22.5 (one seed collapsed to 60; without it −1.3). Kept depth 5 / 3 cells. Original: **Planner depth/time**: depth 5 costs up to ~0.36 s per round with three bots; a faster
    search would allow depth 6 or wider shelf choices. Expected 0…+5.
 
 Ranked check: Medium ranked spread is ~±15 per game, so a 10-point difference needs about
