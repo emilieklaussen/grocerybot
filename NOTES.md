@@ -88,8 +88,13 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | 2026-10-30 13:42 | Nightmare | `5672298` | **635** | 60 | 335 | Run id `376b8561-18a3-42a3-a3de-8b95ef197cb4` (172s, idle CPU) |
 | 2026-10-30 13:45 | Nightmare | `5672298` | **651** | 61 | 346 | Run id `cfacb99b-dded-4831-a156-0a794b54c002` (177s, idle CPU) |
 | 2026-10-30 13:48 | Nightmare | `5672298` | **637** | 59 | 342 | Run id `31d2fcd5-2009-487d-8230-88575ae7bfe8` (182s, idle CPU) |
+| 2026-10-30 18:09 | Easy | `9bef299` | **196** | 23 | 81 | Run id `c4b82c90-47de-4a3e-b4b8-5b0efe9039ae` |
+| 2026-10-30 18:10 | Easy | `9bef299` | **188** | 22 | 78 | Run id `3d7d772a-841d-4724-b6be-771cdabc21eb` |
+| 2026-10-30 18:11 | Easy | `9bef299` | **186** | 22 | 76 | Run id `eeeeace2-6f63-4be4-958b-3fc7ab453b83` |
+| 2026-10-30 18:13 | Easy | `9bef299` | **172** | 20 | 72 | Run id `6e24661d-d9ff-4881-841a-8f85934d0d8d` |
+| 2026-10-30 18:14 | Easy | `9bef299` | **167** | 19 | 72 | Run id `059b8486-c2d9-43d8-a473-81f4d2b3ef7e` |
 
-Best per store (2026-10-30 13:00 UTC): Easy 188 · Medium 245 · Hard 266 · Expert 280 · Nightmare **688** | total **1667** | rank #100.
+Best per store (2026-10-30 18:15 UTC): Easy **196** · Medium 245 · Hard 266 · Expert 280 · Nightmare 688 | total **1675** | rank #97.
 
 Leaderboard #1 per store on 2026-10-29: Easy 216 · Medium 348 · Hard 354 · Expert 389 · Nightmare 1020 (overall #1: 2308). Gap to #1 overall: 785.
 
@@ -423,6 +428,12 @@ carry a single item), ~18 waits, almost all holding 3 items for a truck that is 
 | Fixed-horizon beam search with sampled future orders (Bent & Van Hentenryck MSA), H = 30, width 40, ranking by points / rate / points − 0.6·t | −25.6 / −5.7 / −5.6 (16 seeds) |
 | Same, λ = 0.8, carried-item value 2 | −3.0 ± 4.4 |
 | Same, H = 40, width 100, 3 cells/type, 4 scenarios | +2.9 ± 3.5, but worst reply 742 ms (too slow) |
+
+| Rollout over the planner's top first stops (Bertsekas), depth-3 base, 2 scenarios, H = 40 | seed 3: 152 vs 170; worst reply ~550 ms |
+| Commitment to the chosen stop only (no rollout) | −0.2 ± 2.9 |
+| Rollout with depth-5 base (K = 3, 1 scenario, H = 30) | **−81.6** — 7.6 s replies, timeouts |
+
+Ranked Easy with the unchanged planner: 196 (new best), 188, 186, 172, 167.
 
 Trace finding: the planner sometimes serves only one truck for a whole cycle while the other
 sits docked (seed 3, rounds 0–29), because a 5-stop window cannot see "serve truck B while A is
