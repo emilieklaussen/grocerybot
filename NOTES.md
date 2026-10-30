@@ -365,7 +365,14 @@ on average (251 of 431 loads carry one item). Each truck's middle load cell is t
 aisle, so bots waiting there for an away truck block the aisle.
 
 **Change 2 — keep aisle mouths clear.** Bots waiting for an away truck use only side load cells
-(south neighbour blocked). Testing on 32 seeds.
+(south neighbour blocked). 32 seeds: **−0.7 ± 11.2**. Rejected.
+
+**Change 3 — randomized priority orders in the router.** Each round, after the usual plan,
+try 4 perturbed priority orders and keep the joint plan with the lowest role-weighted estimated
+arrival (window steps used + remaining distance). Bennewitz, Burgard & Thrun, *Finding and
+optimizing solvable priority schemes for decoupled path planning techniques for teams of
+mobile robots*, Robotics and Autonomous Systems 41(2–3), 2002 (a cheap stand-in for
+priority-based search, Ma et al. AAAI 2019). Testing on 32 seeds.
 
 Tracking: record D (median/mean dwell), orders, and score per change in this file.
 Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
