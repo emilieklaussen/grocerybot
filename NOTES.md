@@ -522,14 +522,17 @@ ranked mean ≈ 230, best 247. Medium is robot-throughput-bound (idle ~2%), so g
 less wasted robot time. Each step is measured on 32 simulator seeds, then a ranked A/B
 (alternating games, ≥ 10 per arm).
 
-1. ⬜ **Diagnose the dedicated version** (extend `tools/diag.py`): per bot, rounds idle or waiting
+1. ✅ DONE — 8 seeds (mean 232.8): bots move 77% of rounds, pick 12%, load 5%, wait 6%;
+   **0% failed moves** (no traffic problem); items per load 1:84, 2:82, 3:193. So trip length is the
+   lever, not waiting or congestion → step 3 first; steps 2 and 4 deprioritised.
+   Original: **Diagnose the dedicated version** (extend `tools/diag.py`): per bot, rounds idle or waiting
    for its own away truck, single-item loads, and collisions with the other two bots.
    Decides which of the steps below matters most.
 2. ⬜ **Self-balancing help between bots** — bucket-brigade / work-sharing idea (Bartholdi &
    Eisenstein, *A production line that balances itself*, Operations Research 44(1), 1996):
    a bot whose own truck is away and whose pre-picks are done takes the nearest open item of
    another truck, then returns to its own. Expected +5…+15 if idle-waiting is common.
-3. ⬜ **Re-pair bots and trucks each cycle** by distance (bot nearest a truck's bay and its items
+3. ⏳ IN PROGRESS (empty-handed bots swap trucks when the estimated trip shrinks by > margin) **Re-pair bots and trucks each cycle** by distance (bot nearest a truck's bay and its items
    takes it) instead of the fixed bot-id → truck mapping. Expected 0…+10.
 4. ⬜ **Coordinate shelf choice.** The three planners ignore each other; add a small cost for
    shelf cells and aisle cells that another bot plans to use in the next few rounds, so bots
