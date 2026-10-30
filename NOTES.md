@@ -515,6 +515,35 @@ Movement still uses the prioritized space-time A* router. (`MULTI_SOLO = 3`, `DE
 Simulator and ranked agree on direction (≈ +8 to +11); ranked best Medium 245 → 247.
 Shared-claims variant of the same planner was too slow (> 30 min for 16 games) and was stopped.
 
+### Medium plan (next steps, from 2026-10-30)
+
+Current: dedicated trucks (bot i serves truck i with the lookahead planner). Simulator ≈ 228–237,
+ranked mean ≈ 230, best 247. Medium is robot-throughput-bound (idle ~2%), so gains come from
+less wasted robot time. Each step is measured on 32 simulator seeds, then a ranked A/B
+(alternating games, ≥ 10 per arm).
+
+1. ⬜ **Diagnose the dedicated version** (extend `tools/diag.py`): per bot, rounds idle or waiting
+   for its own away truck, single-item loads, and collisions with the other two bots.
+   Decides which of the steps below matters most.
+2. ⬜ **Self-balancing help between bots** — bucket-brigade / work-sharing idea (Bartholdi &
+   Eisenstein, *A production line that balances itself*, Operations Research 44(1), 1996):
+   a bot whose own truck is away and whose pre-picks are done takes the nearest open item of
+   another truck, then returns to its own. Expected +5…+15 if idle-waiting is common.
+3. ⬜ **Re-pair bots and trucks each cycle** by distance (bot nearest a truck's bay and its items
+   takes it) instead of the fixed bot-id → truck mapping. Expected 0…+10.
+4. ⬜ **Coordinate shelf choice.** The three planners ignore each other; add a small cost for
+   shelf cells and aisle cells that another bot plans to use in the next few rounds, so bots
+   stop queuing in the same 1-wide aisle. Expected +5…+10.
+5. ⬜ **Router**: try the randomized priority orders that helped Nightmare (+20), now that
+   Medium paths are planned per bot. Expected 0…+5.
+6. ⬜ **Two-truck tours when cheap**: let a bot add one item for a neighbouring truck to a tour
+   if it lies on its route (keeps dedication otherwise). Expected 0…+8.
+7. ⬜ **Planner depth/time**: depth 5 costs up to ~0.36 s per round with three bots; a faster
+   search would allow depth 6 or wider shelf choices. Expected 0…+5.
+
+Ranked check: Medium ranked spread is ~±15 per game, so a 10-point difference needs about
+10–15 games per arm to show; use alternating A/B as on 2026-10-30.
+
 ## Next plans (updated 2026-10-29)
 
 Status marks: ✅ done/tried · ⏳ in progress · ⬜ not done.
