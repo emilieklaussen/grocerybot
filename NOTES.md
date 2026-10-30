@@ -356,7 +356,16 @@ of bots are idle. (`pred.py`/`pred2.py` probes, seeds 1–2.)
 **Change 1 — backup carriers (redundant assignment).** When a truck docked or due within
 6 rounds has a planned finish more than 3 rounds after docking, an idle bot fetches a copy of
 the latest unit's type; whoever reaches the truck first delivers, and the spare copy becomes
-ordinary stock (types are uniform). Testing on 32 seeds.
+ordinary stock (types are uniform). 32 seeds: late > 3 → **−17.6 ± 12.1**; late > 6, max 1 per
+truck → −5.5 ± 10.5. Rejected: extra moving bots add congestion (third time this pattern shows).
+
+**Movement facts.** 12% of A* calls end in a partial path, unchanged with a 15 000-expansion
+limit (so not a search-limit issue; many goals are > 18 steps away). Loads carry 1.55 items
+on average (251 of 431 loads carry one item). Each truck's middle load cell is the top of an
+aisle, so bots waiting there for an away truck block the aisle.
+
+**Change 2 — keep aisle mouths clear.** Bots waiting for an away truck use only side load cells
+(south neighbour blocked). Testing on 32 seeds.
 
 Tracking: record D (median/mean dwell), orders, and score per change in this file.
 Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
