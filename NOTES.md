@@ -532,14 +532,19 @@ less wasted robot time. Each step is measured on 32 simulator seeds, then a rank
    Eisenstein, *A production line that balances itself*, Operations Research 44(1), 1996):
    a bot whose own truck is away and whose pre-picks are done takes the nearest open item of
    another truck, then returns to its own. Expected +5…+15 if idle-waiting is common.
-3. ⏳ IN PROGRESS (empty-handed bots swap trucks when the estimated trip shrinks by > margin) **Re-pair bots and trucks each cycle** by distance (bot nearest a truck's bay and its items
+3. ❌ TRIED, NO GAIN — empty-handed bots swap trucks when the estimated trip shrinks by > margin:
+   margin 3 → +2.7 ± 5.4, margin 8 → −0.1 ± 3.4 (32 seeds vs dedicated). Not shipped.
+   Original: **Re-pair bots and trucks each cycle** by distance (bot nearest a truck's bay and its items
    takes it) instead of the fixed bot-id → truck mapping. Expected 0…+10.
 4. ⬜ **Coordinate shelf choice.** The three planners ignore each other; add a small cost for
    shelf cells and aisle cells that another bot plans to use in the next few rounds, so bots
    stop queuing in the same 1-wide aisle. Expected +5…+10.
 5. ⬜ **Router**: try the randomized priority orders that helped Nightmare (+20), now that
    Medium paths are planned per bot. Expected 0…+5.
-6. ⬜ **Two-truck tours when cheap**: let a bot add one item for a neighbouring truck to a tour
+6. ⏳ IN PROGRESS — v1 (planner sees own + nearest other truck, depth 5, claims whole planned
+   sequence): **60.9 vs 235.6** on 31 seeds — search time blows the 2 s limit (worst 4.9 s,
+   timeouts) and sequence claims starve the other bots. Now testing depth 4, no extra claims.
+   Original: **Two-truck tours when cheap**: let a bot add one item for a neighbouring truck to a tour
    if it lies on its route (keeps dedication otherwise). Expected 0…+8.
 7. ⬜ **Planner depth/time**: depth 5 costs up to ~0.36 s per round with three bots; a faster
    search would allow depth 6 or wider shelf choices. Expected 0…+5.
