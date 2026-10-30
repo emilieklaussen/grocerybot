@@ -35,6 +35,10 @@ MOVER = _tune("MOVER", "astar")  # "astar" (windowed space-time A*) or "pibt"
 ASSIGN = _tune("ASSIGN", "regret")  # "regret" (RegretAssigner) or "rate" (greedy points-per-round jobs)
 ASSIGN_BUDGET = _tune("ASSIGN_BUDGET", 0.15)  # seconds per round for regret insertion + LNS
 CENTRAL_PARK = 0  # idle bots wait at central cells (set per store in configure)
+PP_TRIES = _tune("PP_TRIES", 4)  # extra randomized priority orders per round
+PP_MIN_BOTS = _tune("PP_MIN_BOTS", 20)  # Nightmare only until tested elsewhere
+PP_BUDGET = _tune("PP_BUDGET", 0.35)  # stop trying orders after this many seconds in the round
+RANK_W = {0: 4.0, 1: 2.0, 2: 1.5, 3: 0.5, 4: 0.2}  # weight of each role in the joint plan cost
 SOLO = _tune("SOLO", 1)  # exact lookahead planner on one-bot stores
 STOCK = _tune("STOCK", 0)  # max stocked items per idle bot (0 = off)
 STOCK_PER_TYPE = _tune("STOCK_PER_TYPE", 1)  # fleet-wide stock target per item type
@@ -844,6 +848,7 @@ class Brain:
                 res.add(bid, [pos[bid]], 1, HORIZON)
         unplanned = {bid: pos[bid] for bid in order}
         failed = None
+        self._plan_cost = 0.0
         for bid in order:
             p = unplanned.pop(bid)
             _, goals, hold, _rank = intents[bid]
@@ -851,12 +856,18 @@ class Brain:
             path = None
             if time.monotonic() - t0 < ROUND_BUDGET:
                 path = self.astar(bid, p, goals, hold, res, others, HORIZON, self.prev_pos.get(bid))
+            weight = RANK_W.get(_rank, 1.0)
+            hmap = st.dist_to_set(frozenset(goals))
             if not path or len(path) < 2:
                 if failed is None and not (res.can_be(bid, p, 1) and res.can_be(bid, p, 2)):
                     failed = bid  # standing still breaks someone else's plan
                 res.add(bid, [p], HORIZON + 2, HORIZON)
                 acts[bid] = {"bot": bid, "action": "wait"}
+                self._plan_cost += weight * (HORIZON + hmap.get(p, 50))
                 continue
+            # Estimated arrival: rounds used in the window + remaining distance at its end.
+            end = path[-1]
+            self._plan_cost += weight * ((len(path) - 1 if end in goals else HORIZON) + hmap.get(end, 50))
             res.add(bid, path, hold, HORIZON)
             (x, y), (nx, ny) = path[0], path[1]
             move = MOVES.get((nx - x, ny - y))
@@ -1167,6 +1178,20 @@ class Brain:
                 break
             order.remove(failed)
             order.insert(0, failed)
+        # Randomized priority orders (Bennewitz, Burgard & Thrun, RAS 2002): try a few
+        # perturbed orders and keep the joint plan with the lowest weighted arrival estimate.
+        best_cost = self._plan_cost
+        for _k in range(PP_TRIES if len(bots) >= PP_MIN_BOTS else 0):
+            if time.monotonic() - t0 > PP_BUDGET:
+                break
+            alt = list(order)
+            for _ in range(max(1, len(alt) // 4)):
+                i = self.rng.randrange(len(alt))
+                j = max(0, i - self.rng.randint(1, 3))
+                alt.insert(j, alt.pop(i))
+            acts2, failed2 = self.plan_moves(bots, pos, intents, alt, t0)
+            if failed2 is None and self._plan_cost < best_cost:
+                best_cost, acts, order = self._plan_cost, acts2, alt
         elapsed = time.monotonic() - t0
         if elapsed > 0.3:
             log(f"round {state['round']}: slow decision {elapsed:.2f}s")

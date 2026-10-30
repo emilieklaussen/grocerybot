@@ -373,7 +373,8 @@ arrival (window steps used + remaining distance). Bennewitz, Burgard & Thrun, *F
 optimizing solvable priority schemes for decoupled path planning techniques for teams of
 mobile robots*, Robotics and Autonomous Systems 41(2–3), 2002 (a cheap stand-in for
 priority-based search, Ma et al. AAAI 2019). 32 seeds: **+23.8 ± 11.1** (629.5 → 653.3), worst
-reply 392 ms, 0 timeouts. Confirming on fresh seeds 533–564 and trying 8 orders per round.
+reply 392 ms, 0 timeouts. Fresh seeds 533–564: **+20.3 ± 11.5** (636.4 → 656.8). **Enabled on
+Nightmare** (`PP_TRIES = 4`, `PP_MIN_BOTS = 20`). Expert and more tries not yet tested.
 
 Tracking: record D (median/mean dwell), orders, and score per change in this file.
 Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
@@ -419,6 +420,7 @@ Ordered by expected gain per hour, based on the measurements above.
 | Sticky carried-item commitments | Sum 1210 → 1249 (Nightmare +33) |
 | Parking excludes shelf-access cells; +0.5 cost on bay-row cells passed through | Sum 1249 → 1309 |
 | Closing-aware jobs (`338a8e0`): charge delay in reaching a truck whose remaining items are all claimed (Expert/Nightmare), fuller bundles on Easy (`FILL` 0.75) | Simulator 50 seeds: +22.2 sum (Easy +4.3, Expert +4.8, Nightmare +13.1); held-out seeds 51–100: +21.8 |
+| Randomized priority orders in the router (Nightmare) | +23.8 ± 11.1 and +20.3 ± 11.5 on two 32-seed sets |
 | Central parking for idle bots (Expert/Nightmare) | Expert +28.8 ± 8.2, Nightmare +19.6 ± 23.2 |
 | Stop-insertion routes (load before next pick) | Nightmare ≈ +16 (24 seeds), others flat |
 | Easy lookahead planner (SoloPlanner) | Easy +30.5 ± 5.9 (12 seeds) |
