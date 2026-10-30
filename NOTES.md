@@ -380,6 +380,8 @@ reply 392 ms, 0 timeouts. Fresh seeds 533–564: **+20.3 ± 11.5** (636.4 → 65
 Nightmare** (`PP_TRIES = 4`, `PP_MIN_BOTS = 20`). Expert, 16 seeds: +0.5 ± 10.7 (not used there).
 Ranked Nightmare with it: 623, 608, 635 — played while simulator jobs used 3 of 4 cores; the bot's
 planning is time-budgeted, so **never run simulations during ranked games**.
+Variants vs the shipped version (32 seeds): 8 orders per round +1.7 ± 12.4; promoting waiting bots
+in alternate tries −8.8 ± 12.5. Testing role weights in the plan score next.
 
 Tracking: record D (median/mean dwell), orders, and score per change in this file.
 Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
