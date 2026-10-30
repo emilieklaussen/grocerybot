@@ -539,7 +539,8 @@ less wasted robot time. Each step is measured on 32 simulator seeds, then a rank
 4. ⬜ **Coordinate shelf choice.** The three planners ignore each other; add a small cost for
    shelf cells and aisle cells that another bot plans to use in the next few rounds, so bots
    stop queuing in the same 1-wide aisle. Expected +5…+10.
-5. ⏳ IN PROGRESS (`GB_PP_MIN_BOTS=1`, 32 seeds) **Router**: try the randomized priority orders that helped Nightmare (+20), now that
+5. ❌ TRIED, NO EFFECT — `GB_PP_MIN_BOTS=1`: identical scores on all 32 seeds (+0.0); with 0% failed
+   moves the randomized priority restarts never trigger. Original: **Router**: try the randomized priority orders that helped Nightmare (+20), now that
    Medium paths are planned per bot. Expected 0…+5.
 6. ❌ TRIED, WORSE — v1 (planner sees own + nearest other truck, depth 5, claims whole planned
    sequence): **60.9 vs 235.6** on 31 seeds — search time blows the 2 s limit (worst 4.9 s,
@@ -547,7 +548,7 @@ less wasted robot time. Each step is measured on 32 simulator seeds, then a rank
    on 16 seeds, no timeouts — bots chase each other's items; dedication matters. Dropped.
    Original: **Two-truck tours when cheap**: let a bot add one item for a neighbouring truck to a tour
    if it lies on its route (keeps dedication otherwise). Expected 0…+8.
-7. ⬜ **Planner depth/time**: depth 5 costs up to ~0.36 s per round with three bots; a faster
+7. ⏳ IN PROGRESS (width 4 cells/type; depth 6 with 2 cells/type; 16 seeds) **Planner depth/time**: depth 5 costs up to ~0.36 s per round with three bots; a faster
    search would allow depth 6 or wider shelf choices. Expected 0…+5.
 
 Ranked check: Medium ranked spread is ~±15 per game, so a 10-point difference needs about
