@@ -372,7 +372,8 @@ try 4 perturbed priority orders and keep the joint plan with the lowest role-wei
 arrival (window steps used + remaining distance). Bennewitz, Burgard & Thrun, *Finding and
 optimizing solvable priority schemes for decoupled path planning techniques for teams of
 mobile robots*, Robotics and Autonomous Systems 41(2–3), 2002 (a cheap stand-in for
-priority-based search, Ma et al. AAAI 2019). Testing on 32 seeds.
+priority-based search, Ma et al. AAAI 2019). 32 seeds: **+23.8 ± 11.1** (629.5 → 653.3), worst
+reply 392 ms, 0 timeouts. Confirming on fresh seeds 533–564 and trying 8 orders per round.
 
 Tracking: record D (median/mean dwell), orders, and score per change in this file.
 Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
