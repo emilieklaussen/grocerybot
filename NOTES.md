@@ -93,6 +93,26 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | 2026-10-30 18:11 | Easy | `9bef299` | **186** | 22 | 76 | Run id `eeeeace2-6f63-4be4-958b-3fc7ab453b83` |
 | 2026-10-30 18:13 | Easy | `9bef299` | **172** | 20 | 72 | Run id `6e24661d-d9ff-4881-841a-8f85934d0d8d` |
 | 2026-10-30 18:14 | Easy | `9bef299` | **167** | 19 | 72 | Run id `059b8486-c2d9-43d8-a473-81f4d2b3ef7e` |
+| 2026-10-30 19:03 | Easy | `2548b14` | **181** | 21 | 76 | Run id `fe85fd1e-8edc-44c8-917f-b7de955afeaa` |
+| 2026-10-30 19:04 | Easy | `2548b14` | **180** | 21 | 75 | Run id `4654e4e5-bae9-4ac5-b9fe-58d2496e7307` |
+| 2026-10-30 19:05 | Easy | `2548b14` | **180** | 21 | 75 | Run id `e014f5ac-5083-4730-ad08-987c95d5ad78` |
+| 2026-10-30 19:07 | Easy | `2548b14` | **184** | 22 | 74 | Run id `5722f349-7737-432e-9898-4d735255f29d` |
+| 2026-10-30 19:08 | Easy | `2548b14` | **188** | 22 | 78 | Run id `1fc9a6c6-6b9d-4e73-9e09-7bbf7fd4be79` |
+| 2026-10-30 19:09 | Easy | `2548b14` | **180** | 21 | 75 | Run id `45af336e-083c-4cab-911c-33457e0489ce` |
+| 2026-10-30 19:11 | Easy | `2548b14` | **184** | 22 | 74 | Run id `a62f7cd3-b004-4509-ab3e-e39b0fb16a73` |
+| 2026-10-30 19:12 | Easy | `2548b14` | **194** | 23 | 79 | Run id `aa4d4550-d9ec-43fc-840f-b815a3ee4035` |
+| 2026-10-30 19:13 | Easy | `2548b14` | **180** | 21 | 75 | Run id `f2ee67e2-8253-4899-baf4-52c921126fae` |
+| 2026-10-30 19:15 | Easy | `2548b14` | **188** | 22 | 78 | Run id `06dde8f4-d1c3-4ec2-b8ef-c35507f24f00` |
+| 2026-10-30 19:16 | Easy | `2548b14` | **178** | 21 | 73 | Run id `6560c5f8-5daa-448d-ab53-969072e21f32` |
+| 2026-10-30 19:17 | Easy | `2548b14` | **185** | 22 | 75 | Run id `01e9037f-de02-40e8-b4b9-792b90d176c6` |
+| 2026-10-30 19:18 | Easy | `2548b14` | **184** | 22 | 74 | Run id `0759849f-bc90-4065-87a2-249fcc39ee33` |
+| 2026-10-30 19:20 | Easy | `2548b14` | **179** | 21 | 74 | Run id `9769084b-92b1-41b3-91e4-4f08fdbb4e05` |
+| 2026-10-30 19:21 | Easy | `2548b14` | **185** | 22 | 75 | Run id `6741ef0c-ddc6-4606-8790-ecd02ccda201` |
+| 2026-10-30 19:22 | Easy | `2548b14` | **180** | 21 | 75 | Run id `54dfe9e8-05a2-4788-ae0d-8f76c54b8667` |
+| 2026-10-30 19:23 | Easy | `2548b14` | **189** | 22 | 79 | Run id `bd3b05f3-4e97-4cd8-88ec-fd0856d20936` |
+| 2026-10-30 19:25 | Easy | `2548b14` | **188** | 22 | 78 | Run id `3f2a173a-8915-4f3d-84a7-63714e1ea0ed` |
+| 2026-10-30 19:26 | Easy | `2548b14` | **186** | 22 | 76 | Run id `81fb56d2-ccfd-4310-8bff-c0cad60e8b5e` |
+| 2026-10-30 19:27 | Easy | `2548b14` | **179** | 21 | 74 | Run id `569069d0-da06-4b1f-b45b-711361ea121e` |
 
 Best per store (2026-10-30 18:15 UTC): Easy **196** · Medium 245 · Hard 266 · Expert 280 · Nightmare 688 | total **1675** | rank #97.
 
@@ -451,6 +471,14 @@ same as the normal planner on 14 of 16 games and +8/+9 on two (≈ +1 on average
 knowledge is not the gap. Score spread over 44 simulated games: mean 181.8, sd 8.8, max 207
 (one seed). Expected best of N ranked games ≈ mean + sd·√(2 ln N): N = 20 → ~203, N = 50 → ~206.
 A friend's recent 206 is therefore consistent with a bot of about our strength played many times.
+
+**Correction after 20 more ranked Easy games:** 181, 180, 180, 184, 188, 180, 184, 194, 180, 188,
+178, 185, 184, 179, 185, 180, 189, 188, 186, 179 — mean ≈ 184.6, sd ≈ 4, max 194. Ranked
+scenarios vary far less than the simulator's random seeds (sd 8.8), so best-of-N gains are small
+(best of 25 ranked games: 196). A recent 206 is ~5 sd above our ranked mean: the friend's bot is
+genuinely ~15–20 points better per game. Since the oracle test shows future knowledge is not the
+gap, the difference must be in decisions the planner makes with known information (its 5-stop
+points-per-round choice) or in something structural not yet modelled.
 
 Trace finding: the planner sometimes serves only one truck for a whole cycle while the other
 sits docked (seed 3, rounds 0–29), because a 5-stop window cannot see "serve truck B while A is
