@@ -113,8 +113,22 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | 2026-10-30 19:25 | Easy | `2548b14` | **188** | 22 | 78 | Run id `3f2a173a-8915-4f3d-84a7-63714e1ea0ed` |
 | 2026-10-30 19:26 | Easy | `2548b14` | **186** | 22 | 76 | Run id `81fb56d2-ccfd-4310-8bff-c0cad60e8b5e` |
 | 2026-10-30 19:27 | Easy | `2548b14` | **179** | 21 | 74 | Run id `569069d0-da06-4b1f-b45b-711361ea121e` |
+| 2026-10-30 20:30 | Medium | dedicated (A/B) | **240** | 27 | 105 | Run id `dfd915ca-700e-4eff-baf2-0d9ec4614214` |
+| 2026-10-30 20:31 | Medium | current `2548b14` | **231** | 25 | 106 | Run id `c9140af0-82b2-4eee-adf7-41dcd48d5560` |
+| 2026-10-30 20:32 | Medium | dedicated (A/B) | **218** | 24 | 98 | Run id `5d0b2986-4bfc-48f2-9446-c51205a77715` |
+| 2026-10-30 20:34 | Medium | current `2548b14` | **189** | 21 | 84 | Run id `b14a3bd1-4b9e-4703-a38c-4c52e78e32e6` |
+| 2026-10-30 20:35 | Medium | dedicated (A/B) | **222** | 25 | 97 | Run id `1d4b599e-ad92-495b-b485-8d67267e6351` |
+| 2026-10-30 20:36 | Medium | current `2548b14` | **217** | 24 | 97 | Run id `8ea20517-31df-4977-b9b1-56ad4ee491bb` |
+| 2026-10-30 20:37 | Medium | dedicated (A/B) | **221** | 24 | 101 | Run id `cdef9947-9f05-4210-9813-f7eed4c30673` |
+| 2026-10-30 20:39 | Medium | current `2548b14` | **209** | 24 | 89 | Run id `b3cb28f0-4938-4d4b-8738-9c3d358febb4` |
+| 2026-10-30 20:40 | Medium | dedicated (A/B) | **215** | 23 | 100 | Run id `bcefa48a-71b4-425c-8566-26102b7dcd2a` |
+| 2026-10-30 20:41 | Medium | current `2548b14` | **246** | 27 | 111 | Run id `ff6b7d8c-bf79-4173-9528-4b5f47145706` |
+| 2026-10-30 20:42 | Medium | dedicated (A/B) | **246** | 27 | 111 | Run id `2f8805c9-7fdd-4fc5-8390-43ede2815580` |
+| 2026-10-30 20:44 | Medium | current `2548b14` | **231** | 25 | 106 | Run id `f6fb9b88-5411-4fa6-a272-dbbeb01128d4` |
+| 2026-10-30 20:45 | Medium | dedicated (A/B) | **247** | 27 | 112 | Run id `227fc9f3-447b-4bc0-a189-597aa1806390` |
+| 2026-10-30 20:46 | Medium | current `2548b14` | **210** | 22 | 100 | Run id `9d60bc86-1b0c-4f26-b851-144f8fa8298e` |
 
-Best per store (2026-10-30 18:15 UTC): Easy **196** · Medium 245 · Hard 266 · Expert 280 · Nightmare 688 | total **1675** | rank #97.
+Best per store (2026-10-30 21:00 UTC): Easy 196 · Medium **247** · Hard 266 · Expert 280 · Nightmare 688 | total **1677** | rank #97. Daily allowance used (50/50).
 
 Leaderboard #1 per store on 2026-10-29: Easy 216 · Medium 348 · Hard 354 · Expert 389 · Nightmare 1020 (overall #1: 2308). Gap to #1 overall: 785.
 
@@ -483,6 +497,23 @@ points-per-round choice) or in something structural not yet modelled.
 Trace finding: the planner sometimes serves only one truck for a whole cycle while the other
 sits docked (seed 3, rounds 0–29), because a 5-stop window cannot see "serve truck B while A is
 away, then A". Bigger searches start to fix it, but must be made faster.
+
+## Medium focus (2026-10-30) — dedicated trucks **enabled**
+
+Method: with 3 bots and 3 trucks, each bot owns one truck and runs the Easy lookahead planner
+(`SoloPlanner`) for that truck only — dedicated servers / zoning from order picking (De Koster,
+Le-Duc, Roodbergen, *Design and control of warehouse order picking: a literature review*, EJOR
+182(2), 2007). No shared claims, short single-truck tours, pre-picking for its own away truck.
+Movement still uses the prioritized space-time A* router. (`MULTI_SOLO = 3`, `DEDICATED = 1`.)
+
+| Test | Current (regret assigner) | Dedicated | Difference |
+|---|---|---|---|
+| Simulator seeds 1–16 | 225.1 | 236.9 | **+11.8 ± 7.3** |
+| Simulator seeds 101–116 | 224.8 | 228.0 | +3.2 ± 6.5 |
+| Ranked A/B, 7 + 7 games alternating | 231, 189, 217, 209, 246, 231, 210 (mean 219.0) | 240, 218, 222, 221, 215, 246, 247 (mean 229.9) | +10.9 (unpaired, ± ~18) |
+
+Simulator and ranked agree on direction (≈ +8 to +11); ranked best Medium 245 → 247.
+Shared-claims variant of the same planner was too slow (> 30 min for 16 games) and was stopped.
 
 ## Next plans (updated 2026-10-29)
 

@@ -39,6 +39,8 @@ PP_TRIES = _tune("PP_TRIES", 4)  # extra randomized priority orders per round
 PP_MIN_BOTS = _tune("PP_MIN_BOTS", 20)  # Nightmare only until tested elsewhere
 PP_BUDGET = _tune("PP_BUDGET", 0.35)  # stop trying orders after this many seconds in the round
 RANK_W = {0: 4.0, 1: 2.0, 2: 1.5, 3: 0.5, 4: 0.2}  # weight of each role in the joint plan cost
+MULTI_SOLO = _tune("MULTI_SOLO", 3)  # per-bot lookahead planner for fleets up to this size
+DEDICATED = _tune("DEDICATED", 1)  # with MULTI_SOLO: each bot serves one truck only
 SOLO = _tune("SOLO", 1)  # exact lookahead planner on one-bot stores
 STOCK = _tune("STOCK", 0)  # max stocked items per idle bot (0 = off)
 STOCK_PER_TYPE = _tune("STOCK_PER_TYPE", 1)  # fleet-wide stock target per item type
@@ -583,6 +585,7 @@ class SoloPlanner:
                             first or ("P", typ, self.reach[c][typ], c))
 
         rec(pos, 0, list(inv), {tr: Counter(n) for tr, n in need.items()}, 0, self.DEPTH, None)
+        self.last_seq = ()
         return best[0][1]
 
 
@@ -835,6 +838,65 @@ class Brain:
         move = MOVES.get((nxt[0] - p[0], nxt[1] - p[1]))
         return [{"bot": bid, "action": move or "wait"}]
 
+    def multi_solo(self, state, bots, need, ready, trucks, t0):
+        """Sequential lookahead for small fleets: each bot, in turn, plans its best stop
+        sequence (SoloPlanner) on the units earlier bots have not claimed."""
+        st = self.store
+        if self.solo_planner is None:
+            self.solo_planner = SoloPlanner(st)
+        pos = {b["id"]: tuple(b["position"]) for b in bots}
+        left = {t: Counter(c) for t, c in need.items()}
+        intents = {}
+        # Bots carrying the most useful items plan first.
+        order = sorted(bots, key=lambda b: -sum((Counter(b["inventory"]) & sum(need.values(), Counter())).values()))
+        truck_ids = sorted(t["id"] for t in state["trucks"])
+        for b in order:
+            bid, p, inv = b["id"], pos[b["id"]], list(b["inventory"])
+            if DEDICATED:
+                own = truck_ids[bid % len(truck_ids)]
+                left_b = {own: left[own]} if own in left else {}
+            else:
+                left_b = left
+            here = next((t for t, cells in st.load_cells.items() if p in cells), None)
+            if here is not None and trucks[here]["state"] == "docked" and Counter(inv) & left_b.get(here, Counter()):
+                intents[bid] = ("act", {"bot": bid, "action": "load"})
+                left[here] -= Counter(inv) & left[here]
+                continue
+            stop = self.solo_planner.plan(p, inv, left_b, ready, set())
+            for s_ in self.solo_planner.last_seq:
+                if s_[0] == "L":
+                    left[s_[1]] -= Counter(s_[2])
+            # Picks in the sequence that are not loaded within it still claim nothing.
+            if stop is None:
+                park = st.parking
+                intents[bid] = ("go", {p} | {n for n in st.nbrs[p] if n in park} if p in park else park, HORIZON + 2, 4)
+            elif stop[0] == "P":
+                if p == stop[3]:
+                    intents[bid] = ("act", {"bot": bid, "action": "pick_up", "item_id": stop[2]})
+                else:
+                    intents[bid] = ("go", {stop[3]}, 2, 1)
+            else:
+                tr = stop[1]
+                cells = set(st.load_cells[tr])
+                if p in cells:
+                    intents[bid] = ("go", {p}, HORIZON + 2, 0)
+                else:
+                    intents[bid] = ("go", cells, max(2, ready[tr] + 2), 0 if ready[tr] == 0 else 2)
+        movers = [bid for bid, it in intents.items() if it[0] == "go"]
+        for bid in movers:
+            if intents[bid][3] <= 1:
+                self.starve[bid] = self.starve.get(bid, 0) + 1
+            else:
+                self.starve[bid] = 0
+        order_ids = sorted(movers, key=lambda bid: (intents[bid][3] - min(self.stuck[bid], 12) / 3 - self.starve.get(bid, 0) / 4, bid))
+        for _attempt in range(4):
+            acts, failed = self.plan_moves(bots, pos, intents, order_ids, t0)
+            if failed is None:
+                break
+            order_ids.remove(failed)
+            order_ids.insert(0, failed)
+        return [acts[b["id"]] for b in sorted(bots, key=lambda b: b["id"])]
+
     def plan_moves(self, bots, pos, intents, order, t0):
         """Plan movers in priority order. Returns (actions, first bot left in a conflict)."""
         st = self.store
@@ -999,6 +1061,8 @@ class Brain:
                 ready[tr["id"]] = 0 if tr["state"] == "docked" else tr["rounds_until_back"]
         if SOLO and len(bots) == 1:
             return self.solo(state, bots[0], need, ready, trucks)
+        if MULTI_SOLO and len(bots) <= MULTI_SOLO:
+            return self.multi_solo(state, bots, need, ready, trucks, t0)
         remaining = {t: Counter(c) for t, c in need.items()}
         unit_value = {t: 1 + 5 / sum(c.values()) for t, c in need.items()}
 
