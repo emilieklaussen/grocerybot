@@ -84,6 +84,10 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 | 2026-10-30 12:51 | Nightmare | `2679b74` | **626** | 58 | 336 | Run id `b5ae3463-614b-4ca7-b639-bed40b233ac9` (167s, idle CPU) |
 | 2026-10-30 12:54 | Nightmare | `2679b74` | **625** | 58 | 335 | Run id `f41a2b29-242e-4971-afc2-3773c30d52e3` (178s, idle CPU) |
 | 2026-10-30 12:57 | Nightmare | `f087a25` | **664** | 64 | 344 | Run id `fa16b282-614c-4252-9e66-ab74a959dc1f` (179s, idle CPU) |
+| 2026-10-30 13:39 | Nightmare | `5672298` | **626** | 59 | 331 | Run id `c83eb23f-135d-4b0c-85d8-b5ba7a8a713b` (181s, idle CPU) |
+| 2026-10-30 13:42 | Nightmare | `5672298` | **635** | 60 | 335 | Run id `376b8561-18a3-42a3-a3de-8b95ef197cb4` (172s, idle CPU) |
+| 2026-10-30 13:45 | Nightmare | `5672298` | **651** | 61 | 346 | Run id `cfacb99b-dded-4831-a156-0a794b54c002` (177s, idle CPU) |
+| 2026-10-30 13:48 | Nightmare | `5672298` | **637** | 59 | 342 | Run id `31d2fcd5-2009-487d-8230-88575ae7bfe8` (182s, idle CPU) |
 
 Best per store (2026-10-30 13:00 UTC): Easy 188 · Medium 245 · Hard 266 · Expert 280 · Nightmare **688** | total **1667** | rank #100.
 
@@ -389,6 +393,18 @@ in alternate tries −8.8 ± 12.5. Role weights in the plan score: equal −6.4 
 carriers ×10 −4.2 ± 10.8. Shipped settings (4 tries; weights 4/2/1.5/0.5/0.2) stay.
 With the new router: horizon 24 −13.2 ± 11.6, bay-row tax 0.25 **−12.8 ± 8.5**, tax 0.75 **−12.7 ± 10.9**.
 Current settings (horizon 18, tax 0.5) remain the best of those tried.
+
+**Session summary 2026-10-30 (structural work, ~3.5 h).** Shipped: randomized priority orders in
+the router on Nightmare (+23.8 ± 11.1 and +20.3 ± 11.5 on two 32-seed sets). Ranked Nightmare best
+663 → **688**; total 1642 → **1667** (rank #101 → #100); 11 games used. Rejected: backup carriers
+(redundant assignment, −17.6), keeping aisle mouths clear, more orders per round (8), promoting
+waiting bots, other role weights, horizon 24, bay-row tax 0.25/0.75 with the new router, and the
+router change on Expert (+0.5). Key finding: Nightmare is limited by **movement coordination**
+(plans slip ~0.5 round per round because bots move ~1.5× slower than planned); every change that
+added moving bots made it worse, and the one change that improved coordination helped.
+Next ideas in that direction: full priority-based search (PBS, Ma et al., AAAI 2019) or
+windowed MAPF as in RHCR (Li et al., AAAI 2021) instead of random restarts; giving the router
+the time the assigner does not use.
 
 Tracking: record D (median/mean dwell), orders, and score per change in this file.
 Ceiling check: with D = 0 Nightmare is ~1300; leaderboard #1 is ~1020 (likely older ruleset).
