@@ -515,6 +515,18 @@ Movement still uses the prioritized space-time A* router. (`MULTI_SOLO = 3`, `DE
 Simulator and ranked agree on direction (≈ +8 to +11); ranked best Medium 245 → 247.
 Shared-claims variant of the same planner was too slow (> 30 min for 16 games) and was stopped.
 
+### Rust port (2026-11-11)
+
+`rust/src/main.rs` ports the live paths of bot.py (lookahead planner for 1–3 bots; regret insertion + LNS,
+space-time A*, randomized priority orders for 4+). `grocerybot.toml` now runs `rust/target/release/grocerybot`
+(build with `cargo build --release` in `rust/`). Simulator seed 3, Rust vs Python: Easy 171/170, Medium 245/245,
+Hard 246/224, Expert 283/269, Nightmare 683/657. ⏳ 32-seed comparison was interrupted to play ranked games; Python
+baselines on seeds 501–532: Easy 181.4, Medium 227.8, Hard 247.1, Nightmare 678.2.
+
+Ranked, one game each (Rust): Easy 168 · Medium 219 · Hard 255 · Expert 264 · Nightmare 666 (222 s of the
+300 s limit, no timeouts). No new bests (196 / 247 / 266 / 280 / 688). Single games are within the usual spread
+(Easy sd ≈ 4 around 185, Medium ±15, Nightmare ±23), so nothing is concluded yet.
+
 ### Nightmare idle parking and compute budget (2026-11-11)
 
 Replay viewer (artifact) showed idle robots lined up on the right edge. Measured on the seed-3 replay:
