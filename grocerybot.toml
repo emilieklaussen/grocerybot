@@ -1,7 +1,7 @@
 schema_version = 1
 
 [bot]
-command = ["rust/target/release/grocerybot"]
+command = ["python3", "-u", "bot.py"]
 protocol = 1
 
 [practice]
