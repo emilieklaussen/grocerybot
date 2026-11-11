@@ -515,6 +515,25 @@ Movement still uses the prioritized space-time A* router. (`MULTI_SOLO = 3`, `DE
 Simulator and ranked agree on direction (≈ +8 to +11); ranked best Medium 245 → 247.
 Shared-claims variant of the same planner was too slow (> 30 min for 16 games) and was stopped.
 
+### Nightmare idle parking and compute budget (2026-11-11)
+
+Replay viewer (artifact) showed idle robots lined up on the right edge. Measured on the seed-3 replay:
+robots wait 27% of rounds; ~60% of waits are empty-handed robots on the outer columns (x=28 rows 3/4
+alone ~660 robot-rounds). Four outer-column cells were in `central_park`.
+
+| Test (simulator) | Result |
+|---|---|
+| ✅ Central parking excludes the two outermost columns — Nightmare | **+11.7 ± 9.9** (32 seeds, 645.2 → 656.9) |
+| ✅ Same — Expert | +7.5 ± 10.5 (16 seeds) |
+| Nightmare planning budget ×2.5 (PP tries 10, PP 0.875 s, assign 0.375 s) | **+20.1 ± 11.9** (16 seeds); game ≈ 190 s of 300 |
+| Nightmare budget ×4 | +21.4 ± 15.3; game ≈ 315 s → over the 5-min limit |
+| Nightmare budget ×8 (sim with relaxed timeouts, stands in for a C++/Rust port) | +27.1 ± 19.3 |
+
+**Rust/C++ rewrite: not worth it now.** Most of the compute gain arrives by ×2.5, which Python already
+fits; ×8 adds only ~+7 more on Nightmare, and Easy/Medium are not compute-bound (depth tests: no gain).
+Shipped: edge-free parking + `BIG_BUDGET` 2.5 on Nightmare with a game-clock guard (falls back to base
+budgets if projected time exceeds 80% of the limit). ⏳ Combined version being verified on 32 seeds.
+
 ### Medium plan (next steps, from 2026-10-30)
 
 Current: dedicated trucks (bot i serves truck i with the lookahead planner). Simulator ≈ 228–237,

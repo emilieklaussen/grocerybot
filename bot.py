@@ -45,6 +45,9 @@ SOLO = _tune("SOLO", 1)  # exact lookahead planner on one-bot stores
 STOCK = _tune("STOCK", 0)  # max stocked items per idle bot (0 = off)
 STOCK_PER_TYPE = _tune("STOCK_PER_TYPE", 1)  # fleet-wide stock target per item type
 REGRET_MIN_BOTS = _tune("REGRET_MIN_BOTS", 3)  # Easy (1 bot) keeps the rate assigner: no gain there
+GAME_LIMIT = 120.0
+BIG_BUDGET = 1.0  # planning-time multiplier (set per store in configure)
+BASE_BUDGETS = (ASSIGN_BUDGET, PP_BUDGET, PP_TRIES)
 CLOSE_W = 0.0  # weight on delays at trucks a job would close (set per store below)
 FILL = 1.0  # add a pickup while the job's rate stays above FILL x the current rate
 
@@ -52,10 +55,14 @@ FILL = 1.0  # add a pickup while the job's rate stays above FILL x the current r
 def configure(bot_count: int) -> None:
     """Per-store settings, keyed by fleet size (each store has a fixed fleet).
     Tuned on the local simulator; see NOTES.md."""
-    global CLOSE_W, FILL, CENTRAL_PARK
+    global CLOSE_W, FILL, CENTRAL_PARK, GAME_LIMIT, BIG_BUDGET
     CLOSE_W = _tune("CLOSE_W", 1.0 if bot_count >= 10 else 0.0)
     FILL = _tune("FILL", 0.75 if bot_count == 1 else 1.0)
     CENTRAL_PARK = _tune("CENTRAL_PARK", 1 if bot_count >= 10 else 0)
+    GAME_LIMIT = 300.0 if bot_count >= 20 else 120.0  # total seconds per game
+    # Nightmare uses ~80 s of its 300 s at the base budgets; 2.5x planning time gave
+    # +20 in the simulator, while the game-time guard in decide() keeps it inside the limit.
+    BIG_BUDGET = _tune("BIG_BUDGET", 2.5 if bot_count >= 20 else 1.0)
 
 
 MOVES = {(0, -1): "move_up", (0, 1): "move_down", (-1, 0): "move_left", (1, 0): "move_right"}
@@ -105,7 +112,10 @@ class Store:
         access_all = sorted({c for cells in self.access.values() for c in cells})
         sample = access_all[:: max(1, len(access_all) // 40)]
         dists = [self.bfs([a]) for a in sample]
-        central = sorted(self.parking, key=lambda c: sum(d.get(c, 99) for d in dists))
+        # Not the outermost columns: idle bots there sit far from half the shelves.
+        xs = [c[0] for c in self.walk]
+        inner = [c for c in self.parking if min(xs) + 1 < c[0] < max(xs) - 1] or list(self.parking)
+        central = sorted(inner, key=lambda c: sum(d.get(c, 99) for d in dists))
         self.central_park = set(central[: max(4, 2 * len(state["bots"]))])
         # Where stocked bots wait: the parking cells nearest any bay.
         to_bays = self.bfs(list(self.all_load_cells))
@@ -602,6 +612,7 @@ class Brain:
         self.routes: dict[int, tuple] = {}  # bot id -> stops from RegretAssigner
         self.stock_target: dict[int, tuple] = {}  # bot id -> (item id, type) being stocked
         self.history: dict[int, deque] = {}
+        self.game_t0 = 0.0
         self.prev_pos: dict[int, tuple | None] = {}
 
     # ---------- job assignment ----------
@@ -1025,10 +1036,22 @@ class Brain:
     # ---------- main decision ----------
 
     def decide(self, state: dict) -> list[dict]:
+        global ASSIGN_BUDGET, PP_BUDGET, PP_TRIES
         t0 = time.monotonic()
         if self.store is None or self.store.width != state["grid"]["width"]:
             self.store = Store(state)
             configure(len(state["bots"]))
+            self.game_t0 = t0
+        # Spend more planning time only while the whole game stays well inside its limit
+        # (wall clock since the first round, so server time between rounds counts too).
+        a0, p0, k0 = BASE_BUDGETS
+        done = state["round"]
+        used = t0 - self.game_t0
+        rounds_left = max(1, state.get("max_rounds", 300) - done)
+        allowed = (0.8 * GAME_LIMIT - used) / rounds_left
+        big = BIG_BUDGET > 1 and (done < 10 or allowed > 1.3 * used / done)
+        f = BIG_BUDGET if big else 1.0
+        ASSIGN_BUDGET, PP_BUDGET, PP_TRIES = a0 * f, p0 * f, int(round(k0 * f))
         st = self.store
         bots = sorted(state["bots"], key=lambda b: b["id"])
         pos = {b["id"]: tuple(b["position"]) for b in bots}
