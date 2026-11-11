@@ -1,0 +1,1854 @@
+//! Grocery Bot in Rust: a port of bot.py (same planners, same knobs).
+//!
+//! Stdout carries protocol JSON only; diagnostics go to stderr.
+//! Uses only the public game_state; keeps per-game memory between rounds.
+//! Live paths only: lookahead planner (1-3 bots), regret-insertion assignment plus
+//! prioritized space-time A* with randomized priority orders (4+ bots).
+
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::io::{self, BufRead, Write};
+use std::rc::Rc;
+use std::time::Instant;
+
+const CAPACITY: i32 = 3;
+const NT: usize = 48; // max item types
+const MAXTR: usize = 16; // max trucks
+const INF: f64 = f64::INFINITY;
+const UNREACH: u16 = u16::MAX;
+type TC = [i16; NT]; // counts per item type
+
+fn tune_f(name: &str, d: f64) -> f64 {
+    std::env::var(format!("GB_{name}")).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
+}
+fn tune_i(name: &str, d: i64) -> i64 {
+    std::env::var(format!("GB_{name}")).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
+}
+
+#[derive(Clone)]
+struct Cfg {
+    horizon: i32,
+    max_exp: usize,
+    stage_margin: f64,
+    stage_cells: usize,
+    row_tax: f64,
+    round_budget: f64,
+    assign_budget: f64,
+    pp_tries: usize,
+    pp_min_bots: usize,
+    pp_budget: f64,
+    multi_solo: usize,
+    close_w: f64,
+    central_park: bool,
+    game_limit: f64,
+    big_budget: f64,
+}
+
+impl Cfg {
+    /// Per-store settings, keyed by fleet size (each store has a fixed fleet).
+    fn new(bot_count: usize) -> Cfg {
+        Cfg {
+            horizon: tune_i("HORIZON", 18) as i32,
+            max_exp: tune_i("EXPANSIONS", 4000) as usize,
+            stage_margin: tune_f("MARGIN", 14.0),
+            stage_cells: tune_i("STAGE_CELLS", 12) as usize,
+            row_tax: tune_f("ROW_TAX", 0.5),
+            round_budget: tune_f("ROUND_BUDGET", 0.9),
+            assign_budget: tune_f("ASSIGN_BUDGET", 0.15),
+            pp_tries: tune_i("PP_TRIES", 4) as usize,
+            pp_min_bots: tune_i("PP_MIN_BOTS", 20) as usize,
+            pp_budget: tune_f("PP_BUDGET", 0.35),
+            multi_solo: tune_i("MULTI_SOLO", 3) as usize,
+            close_w: tune_f("CLOSE_W", if bot_count >= 10 { 1.0 } else { 0.0 }),
+            central_park: tune_i("CENTRAL_PARK", if bot_count >= 10 { 1 } else { 0 }) != 0,
+            game_limit: if bot_count >= 20 { 300.0 } else { 120.0 },
+            big_budget: tune_f("BIG_BUDGET", if bot_count >= 20 { 2.5 } else { 1.0 }),
+        }
+    }
+}
+
+fn rank_w(rank: i32) -> f64 {
+    match rank {
+        0 => 4.0,
+        1 => 2.0,
+        2 => 1.5,
+        3 => 0.5,
+        4 => 0.2,
+        _ => 1.0,
+    }
+}
+
+fn log(msg: &str) {
+    eprintln!("{msg}");
+}
+
+// ---------- small RNG (xorshift64*) ----------
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        x.wrapping_mul(0x2545F4914F6CDD1D)
+    }
+    fn random(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn randrange(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn randint(&mut self, a: i64, b: i64) -> i64 {
+        a + (self.next() % ((b - a + 1) as u64)) as i64
+    }
+    fn sample(&mut self, n: usize, k: usize) -> Vec<usize> {
+        let mut idx: Vec<usize> = (0..n).collect();
+        for i in 0..k {
+            let j = i + self.randrange(n - i);
+            idx.swap(i, j);
+        }
+        idx.truncate(k);
+        idx
+    }
+}
+
+// ---------- store layout ----------
+
+const MOVES: [(i32, i32, &str); 4] = [(0, -1, "move_up"), (0, 1, "move_down"), (-1, 0, "move_left"), (1, 0, "move_right")];
+
+struct Store {
+    w: i32,
+    h: i32,
+    n: usize,
+    walk: Vec<bool>,
+    nbrs: Vec<Vec<u16>>,
+    item_ids: Vec<String>,
+    item_ix: HashMap<String, usize>,
+    access: Vec<Vec<u16>>,          // per item; empty if unreachable
+    items_by_type: Vec<Vec<usize>>, // accessible items per type
+    type_ix: HashMap<String, u8>,
+    truck_ix: HashMap<i64, usize>,
+    truck_ids: Vec<i64>,
+    load_cells: Vec<Vec<u16>>,
+    load_mask: Vec<bool>,
+    spawn: Option<u16>,
+    parking: Vec<u16>,
+    parking_mask: Vec<bool>,
+    load_row: Vec<bool>,
+    central_park: Vec<u16>,
+    central_mask: Vec<bool>,
+    staging: Vec<Vec<u16>>,
+    staging_mask: Vec<Vec<bool>>,
+    dist: Vec<u16>, // all pairs, row = source
+    set_cache: RefCell<HashMap<Vec<u16>, Rc<Vec<u16>>>>,
+}
+
+fn pt(v: &Value) -> (i32, i32) {
+    (v[0].as_i64().unwrap_or(0) as i32, v[1].as_i64().unwrap_or(0) as i32)
+}
+
+impl Store {
+    fn new(state: &Value, cfg: &Cfg) -> Store {
+        let grid = &state["grid"];
+        let w = grid["width"].as_i64().unwrap() as i32;
+        let h = grid["height"].as_i64().unwrap() as i32;
+        let n = (w * h) as usize;
+        let mut walk = vec![true; n];
+        for wl in grid["walls"].as_array().unwrap() {
+            let (x, y) = pt(wl);
+            walk[(y * w + x) as usize] = false;
+        }
+        let items = state["items"].as_array().unwrap();
+        for it in items {
+            let (x, y) = pt(&it["position"]);
+            walk[(y * w + x) as usize] = false;
+        }
+        let cell = |x: i32, y: i32| -> Option<u16> {
+            if x < 0 || y < 0 || x >= w || y >= h || !walk[(y * w + x) as usize] {
+                None
+            } else {
+                Some((y * w + x) as u16)
+            }
+        };
+        let mut nbrs = vec![Vec::new(); n];
+        for c in 0..n {
+            if !walk[c] {
+                continue;
+            }
+            let (x, y) = (c as i32 % w, c as i32 / w);
+            for (dx, dy, _) in MOVES {
+                if let Some(nc) = cell(x + dx, y + dy) {
+                    nbrs[c].push(nc);
+                }
+            }
+        }
+        let mut type_names: Vec<String> = items.iter().map(|i| i["type"].as_str().unwrap().to_string()).collect();
+        type_names.sort();
+        type_names.dedup();
+        let type_ix: HashMap<String, u8> = type_names.iter().enumerate().map(|(k, t)| (t.clone(), k as u8)).collect();
+        let mut item_ids = Vec::new();
+        let mut item_ix = HashMap::new();
+        let mut access = Vec::new();
+        let mut items_by_type = vec![Vec::new(); NT];
+        for it in items {
+            let (x, y) = pt(&it["position"]);
+            let cells: Vec<u16> = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)].iter().filter_map(|&(a, b)| cell(a, b)).collect();
+            let k = item_ids.len();
+            let id = it["id"].as_str().unwrap().to_string();
+            item_ix.insert(id.clone(), k);
+            item_ids.push(id);
+            if !cells.is_empty() {
+                items_by_type[type_ix[it["type"].as_str().unwrap()] as usize].push(k);
+            }
+            access.push(cells);
+        }
+        let mut truck_ix = HashMap::new();
+        let mut truck_ids = Vec::new();
+        let mut load_cells = Vec::new();
+        let mut load_mask = vec![false; n];
+        for (k, t) in state["trucks"].as_array().unwrap().iter().enumerate() {
+            let id = t["id"].as_i64().unwrap();
+            truck_ix.insert(id, k);
+            truck_ids.push(id);
+            let cells: Vec<u16> = t["load_cells"].as_array().unwrap().iter().map(|c| {
+                let (x, y) = pt(c);
+                (y * w + x) as u16
+            }).collect();
+            for &c in &cells {
+                load_mask[c as usize] = true;
+            }
+            load_cells.push(cells);
+        }
+        let spawn = if state["round"].as_i64() == Some(0) {
+            let (x, y) = pt(&state["bots"][0]["position"]);
+            Some((y * w + x) as u16)
+        } else {
+            None
+        };
+        let mut st = Store {
+            w, h, n, walk, nbrs, item_ids, item_ix, access, items_by_type, type_ix, truck_ix, truck_ids, load_cells,
+            load_mask, spawn,
+            parking: vec![], parking_mask: vec![], load_row: vec![], central_park: vec![], central_mask: vec![],
+            staging: vec![], staging_mask: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()),
+        };
+        // All-pairs distances.
+        let mut dist = vec![UNREACH; n * n];
+        for s in 0..n {
+            if st.walk[s] {
+                let row = st.bfs(&[s as u16]);
+                dist[s * n..(s + 1) * n].copy_from_slice(&row);
+            }
+        }
+        st.dist = dist;
+        let nb = state["bots"].as_array().unwrap().len();
+        // Parking keeps idle bots off the bay row and the row in front of it.
+        let load_rows: Vec<i32> = (0..n).filter(|&c| st.load_mask[c]).map(|c| c as i32 / w).collect();
+        let near = |y: i32| load_rows.iter().any(|&r| (y - r).abs() <= 1);
+        let mut access_mask = vec![false; n];
+        for cells in &st.access {
+            for &c in cells {
+                access_mask[c as usize] = true;
+            }
+        }
+        let walk_cells: Vec<u16> = (0..n).filter(|&c| st.walk[c]).map(|c| c as u16).collect();
+        let mut parking: Vec<u16> = walk_cells.iter().copied().filter(|&c| !near(c as i32 / w) && !access_mask[c as usize]).collect();
+        if parking.len() < nb + 4 {
+            parking = walk_cells.iter().copied().filter(|&c| !near(c as i32 / w)).collect();
+            if parking.is_empty() {
+                parking = walk_cells.clone();
+            }
+        }
+        st.load_row = (0..n).map(|c| st.walk[c] && load_rows.contains(&(c as i32 / w))).collect();
+        // Idle bots wait centrally: smallest summed distance to a sample of shelf-side cells
+        // (Ichoua, Gendreau & Potvin, Transp. Sci. 2006), not in the outermost columns.
+        let mut access_all: Vec<u16> = (0..n).filter(|&c| access_mask[c]).map(|c| c as u16).collect();
+        access_all.sort_by_key(|&c| (c as i32 % w, c as i32 / w));
+        let step = std::cmp::max(1, access_all.len() / 40);
+        let sample: Vec<u16> = access_all.iter().copied().step_by(step).collect();
+        let xs: Vec<i32> = walk_cells.iter().map(|&c| c as i32 % w).collect();
+        let (minx, maxx) = (*xs.iter().min().unwrap(), *xs.iter().max().unwrap());
+        let mut inner: Vec<u16> = parking.iter().copied().filter(|&c| {
+            let x = c as i32 % w;
+            minx + 1 < x && x < maxx - 1
+        }).collect();
+        if inner.is_empty() {
+            inner = parking.clone();
+        }
+        let score = |c: u16| -> u32 {
+            sample.iter().map(|&a| {
+                let d = st.dist[a as usize * n + c as usize];
+                if d == UNREACH { 99 } else { d as u32 }
+            }).sum()
+        };
+        inner.sort_by_key(|&c| (score(c), c as i32 % w, c as i32 / w));
+        inner.truncate(std::cmp::max(4, 2 * nb));
+        st.central_mask = vec![false; n];
+        for &c in &inner {
+            st.central_mask[c as usize] = true;
+        }
+        st.central_park = inner;
+        st.central_park.sort();
+        st.parking_mask = vec![false; n];
+        for &c in &parking {
+            st.parking_mask[c as usize] = true;
+        }
+        // Staging: the parking cells closest to each truck's load cells.
+        for k in 0..st.load_cells.len() {
+            let d = st.bfs(&st.load_cells[k].clone());
+            let mut ranked: Vec<u16> = parking.iter().copied().filter(|&c| d[c as usize] != UNREACH).collect();
+            ranked.sort_by_key(|&c| (d[c as usize], c as i32 % w, c as i32 / w));
+            ranked.truncate(cfg.stage_cells);
+            ranked.sort();
+            let mut mask = vec![false; n];
+            for &c in &ranked {
+                mask[c as usize] = true;
+            }
+            st.staging.push(ranked);
+            st.staging_mask.push(mask);
+        }
+        st.parking = parking;
+        st
+    }
+
+    fn type_of(&mut self, name: &str) -> u8 {
+        if let Some(&k) = self.type_ix.get(name) {
+            return k;
+        }
+        let k = self.type_ix.len() as u8;
+        self.type_ix.insert(name.to_string(), k);
+        k
+    }
+
+    fn bfs(&self, sources: &[u16]) -> Vec<u16> {
+        let mut dist = vec![UNREACH; self.n];
+        let mut q = VecDeque::new();
+        for &s in sources {
+            if dist[s as usize] == UNREACH {
+                dist[s as usize] = 0;
+                q.push_back(s);
+            }
+        }
+        while let Some(c) = q.pop_front() {
+            let d = dist[c as usize] + 1;
+            for &nb in &self.nbrs[c as usize] {
+                if dist[nb as usize] == UNREACH {
+                    dist[nb as usize] = d;
+                    q.push_back(nb);
+                }
+            }
+        }
+        dist
+    }
+
+    #[inline]
+    fn d(&self, a: u16, b: u16) -> f64 {
+        let v = self.dist[a as usize * self.n + b as usize];
+        if v == UNREACH { INF } else { v as f64 }
+    }
+
+    fn dist_to_set(&self, goals: &[u16]) -> Rc<Vec<u16>> {
+        let mut cache = self.set_cache.borrow_mut();
+        if let Some(d) = cache.get(goals) {
+            return d.clone();
+        }
+        if cache.len() > 5000 {
+            cache.clear();
+        }
+        let d = Rc::new(self.bfs(goals));
+        cache.insert(goals.to_vec(), d.clone());
+        d
+    }
+
+    /// Distance to the nearest load cell of a truck, and that cell.
+    fn d_load(&self, cell: u16, tr: usize) -> (f64, Option<u16>) {
+        let mut best = (INF, None);
+        for &lc in &self.load_cells[tr] {
+            let v = self.d(cell, lc);
+            if v < best.0 {
+                best = (v, Some(lc));
+            }
+        }
+        best
+    }
+
+    fn xy(&self, c: u16) -> (i32, i32) {
+        (c as i32 % self.w, c as i32 / self.w)
+    }
+
+    fn here_truck(&self, p: u16) -> Option<usize> {
+        (0..self.load_cells.len()).find(|&t| self.load_cells[t].contains(&p))
+    }
+}
+
+#[inline]
+fn hget(map: &[u16], c: u16) -> Option<f64> {
+    let v = map[c as usize];
+    if v == UNREACH { None } else { Some(v as f64) }
+}
+
+// ---------- reservations ----------
+
+/// Who is where at each future step, and who steps into which cell when.
+/// Moves resolve in bot ID order, so a bot can follow a lower-ID bot into the cell it
+/// just left, but not a higher-ID one.
+struct Res {
+    spawn: Option<u16>,
+    n: usize,
+    tmax: usize,
+    occ: Vec<i32>,
+    enter: Vec<i32>,
+}
+
+impl Res {
+    fn new(spawn: Option<u16>, n: usize, horizon: i32) -> Res {
+        let tmax = horizon as usize + 3;
+        Res { spawn, n, tmax, occ: vec![-1; tmax * n], enter: vec![-1; tmax * n] }
+    }
+    #[inline]
+    fn can_be(&self, me: i32, c: u16, t: usize) -> bool {
+        if Some(c) == self.spawn || t >= self.tmax {
+            return true;
+        }
+        let o = self.occ[t * self.n + c as usize];
+        if o >= 0 && o != me {
+            return false;
+        }
+        let e = self.enter[t * self.n + c as usize];
+        e < 0 || e > me
+    }
+    #[inline]
+    fn can_arrive(&self, me: i32, nc: u16, t: usize) -> bool {
+        if Some(nc) == self.spawn {
+            return true;
+        }
+        let o = self.occ[(t - 1) * self.n + nc as usize];
+        o < 0 || o < me
+    }
+    fn add(&mut self, me: i32, path: &[u16], hold: i64, horizon: i32) {
+        for (t, &c) in path.iter().enumerate() {
+            if t < self.tmax {
+                self.occ[t * self.n + c as usize] = me;
+                if t > 0 && c != path[t - 1] {
+                    self.enter[(t - 1) * self.n + c as usize] = me;
+                }
+            }
+        }
+        let end = path.len() as i64 - 1;
+        let stop = std::cmp::min(end + hold, horizon as i64 + 2);
+        for t in (end + 1)..=stop {
+            if (t as usize) < self.tmax {
+                self.occ[t as usize * self.n + path[end as usize] as usize] = me;
+            }
+        }
+    }
+}
+
+// ---------- regret-insertion assignment ----------
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Stop {
+    P { typ: u8, tr: u8, item: u16, cell: u16 },
+    L { tr: u8 },
+}
+
+type Arr = [f64; MAXTR]; // arrival per truck, -1 = none
+
+/// Item-to-bot assignment by regret-based marginal-cost insertion plus a little LNS.
+/// After Chen, Alonso-Mora, Bai, Harabor & Stuckey, RA-L 2021 (arXiv:2110.14891).
+/// Objective: sum over trucks of the round its last unit arrives, + ARRIVAL_W x every load
+/// arrival, + UNASSIGNED per open unit. Last round's routes are the start.
+struct Regret<'a> {
+    st: &'a Store,
+    ready: &'a [f64],
+    cache: HashMap<(usize, Vec<Stop>), Rc<(Arr, f64)>>,
+    pos: Vec<u16>,
+    held: Vec<[i32; MAXTR]>,
+    base_load: Vec<i32>,
+    room: Vec<i32>,
+    type_dist: HashMap<u8, Rc<Vec<u16>>>,
+    routes: Vec<Vec<Stop>>,
+    arrivals: Vec<Vec<f64>>, // [truck][bot], -1 = none
+    open: Vec<(u8, u8)>,
+}
+
+const UNASSIGNED: f64 = 400.0;
+const ARRIVAL_W: f64 = 0.1;
+const NEAREST: usize = 6;
+
+impl<'a> Regret<'a> {
+    fn stop_pos(&self, s: &Stop) -> u16 {
+        match *s {
+            Stop::P { cell, .. } => cell,
+            Stop::L { tr } => self.st.load_cells[tr as usize][0],
+        }
+    }
+
+    fn route(&mut self, bid: usize, stops: &[Stop]) -> Rc<(Arr, f64)> {
+        let key = (bid, stops.to_vec());
+        if let Some(h) = self.cache.get(&key) {
+            return h.clone();
+        }
+        let st = self.st;
+        let mut t = 0.0;
+        let mut cur = self.pos[bid];
+        let mut load = self.base_load[bid];
+        let mut aboard = self.held[bid];
+        let mut arr = [-1.0; MAXTR];
+        let mut total = 0.0;
+        let mut ok = true;
+        for s in stops {
+            match *s {
+                Stop::P { tr, cell, .. } => {
+                    t += st.d(cur, cell) + 1.0;
+                    cur = cell;
+                    load += 1;
+                    aboard[tr as usize] += 1;
+                    if load > CAPACITY {
+                        ok = false;
+                        break;
+                    }
+                }
+                Stop::L { tr } => {
+                    let tr = tr as usize;
+                    let (dd, lc) = st.d_load(cur, tr);
+                    let Some(lc) = lc else {
+                        ok = false;
+                        break;
+                    };
+                    t = f64::max(t + dd, self.ready[tr]) + 1.0;
+                    cur = lc;
+                    load -= aboard[tr];
+                    aboard[tr] = 0;
+                    arr[tr] = t;
+                    total += t;
+                }
+            }
+        }
+        if ok && aboard.iter().any(|&n| n > 0) {
+            ok = false;
+        }
+        let r = Rc::new((arr, if ok { total } else { INF }));
+        self.cache.insert(key, r.clone());
+        r
+    }
+
+    fn held_trucks(&self, bid: usize) -> Vec<usize> {
+        (0..MAXTR).filter(|&t| self.held[bid][t] > 0).collect()
+    }
+
+    /// Load stops for carried items, in the order that minimises total arrival time.
+    fn initial(&mut self, bid: usize) -> Vec<Stop> {
+        let mut trucks = self.held_trucks(bid);
+        if trucks.is_empty() {
+            return vec![];
+        }
+        let orders: Vec<Vec<usize>> = if trucks.len() <= 3 {
+            permutations(&trucks)
+        } else {
+            let ready = self.ready;
+            trucks.sort_by(|a, b| ready[*a].partial_cmp(&ready[*b]).unwrap());
+            vec![trucks]
+        };
+        let mut best = (INF, vec![]);
+        for o in orders {
+            let stops: Vec<Stop> = o.iter().map(|&t| Stop::L { tr: t as u8 }).collect();
+            let total = self.route(bid, &stops).1;
+            if total < best.0 {
+                best = (total, stops);
+            }
+        }
+        best.1
+    }
+
+    fn pick_cell(&self, typ: u8, prev: u16, nxt: Option<u16>, tr: usize) -> Option<(u16, u16)> {
+        let st = self.st;
+        let mut best = (INF, None);
+        for &item in &st.items_by_type[typ as usize] {
+            for &cell in &st.access[item] {
+                let a = st.d(prev, cell);
+                let b = match nxt {
+                    Some(nc) => st.d(cell, nc),
+                    None => st.d_load(cell, tr).0,
+                };
+                if a + b < best.0 {
+                    best = (a + b, Some((item as u16, cell)));
+                }
+            }
+        }
+        best.1
+    }
+
+    fn stop_cell(&self, bid: usize, stops: &[Stop], i: usize) -> u16 {
+        if i == 0 { self.pos[bid] } else { self.stop_pos(&stops[i - 1]) }
+    }
+
+    fn objective_delta(&mut self, bid: usize, new_stops: &[Stop]) -> f64 {
+        let old_stops = self.routes[bid].clone();
+        let old = self.route(bid, &old_stops);
+        let new = self.route(bid, new_stops);
+        if new.1 == INF {
+            return INF;
+        }
+        let mut delta = ARRIVAL_W * (new.1 - old.1);
+        for tr in 0..self.arrivals.len() {
+            let (o, nw) = (old.0[tr], new.0[tr]);
+            if o < 0.0 && nw < 0.0 {
+                continue;
+            }
+            let mut others = 0.0f64;
+            for (b, &a) in self.arrivals[tr].iter().enumerate() {
+                if b != bid && a >= 0.0 && a > others {
+                    others = a;
+                }
+            }
+            delta += f64::max(others, nw.max(0.0)) - f64::max(others, o.max(0.0));
+        }
+        delta
+    }
+
+    fn insertions(&self, bid: usize, unit: (u8, u8)) -> Vec<Vec<Stop>> {
+        let (tr, typ) = unit;
+        let stops = &self.routes[bid];
+        let n = stops.len();
+        let last_load: i64 = stops.iter().enumerate().filter(|(_, s)| **s == Stop::L { tr }).map(|(i, _)| i as i64).max().unwrap_or(-1);
+        let mut out = Vec::new();
+        for q1 in 0..=n {
+            let prev = self.stop_cell(bid, stops, q1);
+            if (q1 as i64) <= last_load {
+                let nxt = self.stop_pos(&stops[q1]);
+                if let Some((item, cell)) = self.pick_cell(typ, prev, Some(nxt), tr as usize) {
+                    let mut v = stops.clone();
+                    v.insert(q1, Stop::P { typ, tr, item, cell });
+                    out.push(v);
+                }
+            } else {
+                let nxt = if q1 < n { Some(self.stop_pos(&stops[q1])) } else { None };
+                let Some((item, cell)) = self.pick_cell(typ, prev, nxt, tr as usize) else { continue };
+                let mut with_pick = stops.clone();
+                with_pick.insert(q1, Stop::P { typ, tr, item, cell });
+                let base = if last_load >= 0 {
+                    with_pick.remove(last_load as usize);
+                    q1
+                } else {
+                    q1 + 1
+                };
+                for q2 in base..=with_pick.len() {
+                    let mut v = with_pick.clone();
+                    v.insert(q2, Stop::L { tr });
+                    out.push(v);
+                }
+            }
+        }
+        out
+    }
+
+    /// Best and second-best (delta, bid, new route) over the nearest bots with room.
+    fn best_insertions(&mut self, unit: (u8, u8)) -> ((f64, Option<usize>, Vec<Stop>), (f64, Option<usize>)) {
+        let (_tr, typ) = unit;
+        let st = self.st;
+        let to_type = match self.type_dist.get(&typ) {
+            Some(d) => d.clone(),
+            None => {
+                let mut cells: Vec<u16> = st.items_by_type[typ as usize].iter().flat_map(|&i| st.access[i].iter().copied()).collect();
+                cells.sort();
+                cells.dedup();
+                let d = if cells.is_empty() { Rc::new(vec![UNREACH; st.n]) } else { st.dist_to_set(&cells) };
+                self.type_dist.insert(typ, d.clone());
+                d
+            }
+        };
+        let mut cands: Vec<usize> = (0..self.routes.len())
+            .filter(|&b| self.room[b] > self.routes[b].iter().filter(|s| matches!(s, Stop::P { .. })).count() as i32)
+            .collect();
+        cands.sort_by(|&a, &b| {
+            let da = hget(&to_type, self.pos[a]).unwrap_or(INF);
+            let db = hget(&to_type, self.pos[b]).unwrap_or(INF);
+            da.partial_cmp(&db).unwrap()
+        });
+        let mut best: (f64, Option<usize>, Vec<Stop>) = (INF, None, vec![]);
+        let mut second: (f64, Option<usize>) = (INF, None);
+        for &bid in cands.iter().take(NEAREST) {
+            let mut mine: (f64, Option<Vec<Stop>>) = (INF, None);
+            for new in self.insertions(bid, unit) {
+                let d = self.objective_delta(bid, &new);
+                if d < mine.0 {
+                    mine = (d, Some(new));
+                }
+            }
+            let Some(route) = mine.1 else { continue };
+            if mine.0 < best.0 {
+                second = (best.0, best.1);
+                best = (mine.0, Some(bid), route);
+            } else if mine.0 < second.0 {
+                second = (mine.0, Some(bid));
+            }
+        }
+        (best, second)
+    }
+
+    fn commit(&mut self, bid: usize, stops: Vec<Stop>) {
+        let old_stops = self.routes[bid].clone();
+        let old = self.route(bid, &old_stops);
+        for tr in 0..self.arrivals.len() {
+            if old.0[tr] >= 0.0 {
+                self.arrivals[tr][bid] = -1.0;
+            }
+        }
+        let new = self.route(bid, &stops);
+        self.routes[bid] = stops;
+        for tr in 0..self.arrivals.len() {
+            if new.0[tr] >= 0.0 {
+                self.arrivals[tr][bid] = new.0[tr];
+            }
+        }
+    }
+
+    fn repair(&mut self, mut units: Vec<(u8, u8)>, deadline: Instant) -> Vec<(u8, u8)> {
+        while !units.is_empty() && Instant::now() < deadline {
+            let mut pick: Option<(f64, f64, usize, usize, Vec<Stop>)> = None;
+            for (k, &u) in units.iter().enumerate() {
+                let (best, second) = self.best_insertions(u);
+                let Some(bid) = best.1 else { continue };
+                let regret = if second.1.is_some() { second.0 - best.0 } else { 1e6 };
+                let better = match &pick {
+                    None => true,
+                    Some((r, nb, ..)) => regret > *r || (regret == *r && -best.0 > *nb),
+                };
+                if better {
+                    pick = Some((regret, -best.0, k, bid, best.2));
+                }
+            }
+            let Some((_, neg, k, bid, route)) = pick else { break };
+            if -neg == INF {
+                break;
+            }
+            self.commit(bid, route);
+            units.remove(k);
+        }
+        units
+    }
+
+    fn total(&mut self) -> f64 {
+        let mut j = 0.0;
+        for a in &self.arrivals {
+            let m = a.iter().cloned().fold(-1.0, f64::max);
+            if m >= 0.0 {
+                j += m;
+            }
+        }
+        let mut s = 0.0;
+        for b in 0..self.routes.len() {
+            let r = self.routes[b].clone();
+            s += self.route(b, &r).1;
+        }
+        j + ARRIVAL_W * s + UNASSIGNED * self.open.len() as f64
+    }
+
+    /// Drop pick stop i; also drop that truck's load stop if nothing else needs it.
+    fn remove_pick(&mut self, bid: usize, i: usize) {
+        let mut stops = self.routes[bid].clone();
+        let Stop::P { tr, .. } = stops[i] else { return };
+        stops.remove(i);
+        let still = self.held[bid][tr as usize] > 0 || stops.iter().any(|s| matches!(s, Stop::P { tr: t, .. } if *t == tr));
+        if !still {
+            stops.retain(|s| *s != Stop::L { tr });
+        }
+        self.commit(bid, stops);
+    }
+}
+
+fn permutations(v: &[usize]) -> Vec<Vec<usize>> {
+    if v.len() <= 1 {
+        return vec![v.to_vec()];
+    }
+    let mut out = Vec::new();
+    for i in 0..v.len() {
+        let mut rest = v.to_vec();
+        let x = rest.remove(i);
+        for mut p in permutations(&rest) {
+            p.insert(0, x);
+            out.push(p);
+        }
+    }
+    out
+}
+
+// ---------- lookahead planner (1-3 bots) ----------
+
+#[derive(Clone, Copy, Debug)]
+enum SStop {
+    P { item: usize, cell: u16 },
+    L { tr: usize, cell: u16 },
+}
+
+/// Exact lookahead: depth-first search over the next few stops (pick an item type at a
+/// shelf-side cell, or load at a truck), scored by points per round, using every truck's
+/// known order. The first stop of the best sequence is executed; replanned every round.
+struct Solo {
+    type_cells: Vec<Vec<u16>>,          // per type: reach cells in first-seen order
+    reach_item: HashMap<(u16, u8), usize>, // (cell, type) -> item
+}
+
+const DEPTH: u32 = 5;
+const CELLS_PER_TYPE: usize = 3;
+
+impl Solo {
+    fn new(st: &Store, item_type: &[u8]) -> Solo {
+        let mut order: Vec<u16> = Vec::new();
+        let mut reach_item = HashMap::new();
+        let mut cell_types: HashMap<u16, Vec<u8>> = HashMap::new();
+        for (item, cells) in st.access.iter().enumerate() {
+            if cells.is_empty() {
+                continue;
+            }
+            let typ = item_type[item];
+            for &c in cells {
+                if !cell_types.contains_key(&c) {
+                    order.push(c);
+                }
+                let e = cell_types.entry(c).or_default();
+                if !e.contains(&typ) {
+                    e.push(typ);
+                }
+                reach_item.insert((c, typ), item);
+            }
+        }
+        let mut type_cells = vec![Vec::new(); NT];
+        for &c in &order {
+            for &t in &cell_types[&c] {
+                type_cells[t as usize].push(c);
+            }
+        }
+        Solo { type_cells, reach_item }
+    }
+
+    fn plan(&self, st: &Store, pos: u16, inv: &TC, need: &[(usize, TC)], ready: &[f64]) -> Option<SStop> {
+        let mut best = (-1.0f64, None);
+        let mut need_v: Vec<TC> = need.iter().map(|x| x.1).collect();
+        let trucks: Vec<usize> = need.iter().map(|x| x.0).collect();
+        let mut inv = *inv;
+        self.rec(st, &trucks, ready, pos, 0.0, &mut inv, &mut need_v, 0.0, DEPTH, None, &mut best);
+        best.1
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rec(&self, st: &Store, trucks: &[usize], ready: &[f64], cur: u16, t: f64, inv: &mut TC, need: &mut Vec<TC>, points: f64,
+           depth: u32, first: Option<SStop>, best: &mut (f64, Option<SStop>)) {
+        if t > 0.0 && points > 0.0 {
+            let rate = points / t;
+            if rate > best.0 {
+                *best = (rate, first);
+            }
+        }
+        if depth == 0 {
+            return;
+        }
+        // Load stops.
+        for k in 0..trucks.len() {
+            let tr = trucks[k];
+            let mut hit = [0i16; NT];
+            let mut n = 0;
+            for ty in 0..NT {
+                hit[ty] = inv[ty].min(need[k][ty]).max(0);
+                n += hit[ty];
+            }
+            if n == 0 {
+                continue;
+            }
+            let (dd, lc) = st.d_load(cur, tr);
+            let Some(lc) = lc else { continue };
+            let arrive = f64::max(t + dd, ready[tr]) + 1.0;
+            let saved_need = need[k];
+            let saved_inv = *inv;
+            let mut left = 0;
+            for ty in 0..NT {
+                need[k][ty] -= hit[ty];
+                inv[ty] -= hit[ty];
+                left += need[k][ty].max(0);
+            }
+            let gain = n as f64 + if left == 0 { 5.0 } else { 0.0 };
+            self.rec(st, trucks, ready, lc, arrive, inv, need, points + gain, depth - 1,
+                     first.or(Some(SStop::L { tr, cell: lc })), best);
+            need[k] = saved_need;
+            *inv = saved_inv;
+        }
+        // Pick stops.
+        let inv_len: i16 = inv.iter().sum();
+        if (inv_len as i32) < CAPACITY {
+            let row = &st.dist[cur as usize * st.n..(cur as usize + 1) * st.n];
+            for ty in 0..NT {
+                let mut w = 0;
+                for nd in need.iter() {
+                    w = w.max(nd[ty]);
+                }
+                if w - inv[ty] <= 0 {
+                    continue;
+                }
+                let mut cells: Vec<(u16, u16)> = self.type_cells[ty].iter().map(|&c| (row[c as usize], c)).collect();
+                cells.sort_by_key(|x| x.0); // stable: ties keep first-seen order
+                for &(dd, c) in cells.iter().take(CELLS_PER_TYPE) {
+                    if dd == UNREACH {
+                        continue;
+                    }
+                    inv[ty] += 1;
+                    let item = self.reach_item[&(c, ty as u8)];
+                    self.rec(st, trucks, ready, c, t + dd as f64 + 1.0, inv, need, points, depth - 1,
+                             first.or(Some(SStop::P { item, cell: c })), best);
+                    inv[ty] -= 1;
+                }
+            }
+        }
+    }
+}
+
+// ---------- brain ----------
+
+#[derive(Clone)]
+enum Action {
+    Wait,
+    Move(&'static str),
+    Pick(usize),
+    Load,
+}
+
+#[derive(Clone)]
+enum Intent {
+    Act(Action),
+    Go { goals: Vec<u16>, hold: i64, rank: i32 },
+}
+
+#[derive(Clone, Copy)]
+struct HE {
+    f: f64,
+    g: f64,
+    t: i32,
+    cx: i32,
+    cy: i32,
+    c: u16,
+}
+impl PartialEq for HE {
+    fn eq(&self, o: &Self) -> bool {
+        self.cmp(o) == Ordering::Equal
+    }
+}
+impl Eq for HE {}
+impl PartialOrd for HE {
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for HE {
+    // Reversed: BinaryHeap is a max-heap, we want the smallest (f, g, t, x, y).
+    fn cmp(&self, o: &Self) -> Ordering {
+        o.f.total_cmp(&self.f)
+            .then(o.g.total_cmp(&self.g))
+            .then(o.t.cmp(&self.t))
+            .then(o.cx.cmp(&self.cx))
+            .then(o.cy.cmp(&self.cy))
+    }
+}
+
+struct Brain {
+    cfg: Cfg,
+    store: Option<Store>,
+    item_type: Vec<u8>,
+    plans: Vec<Vec<(usize, u8, usize)>>, // bot -> [(item, type, truck)]
+    held_pref: Vec<Vec<((u8, usize), i32)>>,
+    stuck: Vec<i32>,
+    starve: Vec<i32>,
+    last_seen: Vec<Option<TC>>,
+    history: Vec<VecDeque<u16>>,
+    prev_pos: Vec<Option<u16>>,
+    routes: Vec<Vec<Stop>>,
+    rng: Rng,
+    solo: Option<Solo>,
+    game_t0: Instant,
+    // A* scratch (generation-stamped)
+    stamp: Vec<u32>,
+    epoch: u32,
+    gbest: Vec<f64>,
+    parent: Vec<i32>,
+    plan_cost: f64,
+}
+
+struct Parsed {
+    ids: Vec<i64>,   // bot ids, sorted
+    pos: Vec<u16>,
+    inv: Vec<TC>,
+    inv_list: Vec<Vec<u8>>,
+    tstate: Vec<String>,
+    need: Vec<Option<TC>>,
+    ready: Vec<f64>,
+    round: i64,
+    max_rounds: i64,
+}
+
+impl Brain {
+    fn new() -> Brain {
+        Brain {
+            cfg: Cfg::new(1),
+            store: None,
+            item_type: vec![],
+            plans: vec![],
+            held_pref: vec![],
+            stuck: vec![],
+            starve: vec![],
+            last_seen: vec![],
+            history: vec![],
+            prev_pos: vec![],
+            routes: vec![],
+            rng: Rng(0x9E3779B97F4A7C15 ^ 7),
+            solo: None,
+            game_t0: Instant::now(),
+            stamp: vec![],
+            epoch: 0,
+            gbest: vec![],
+            parent: vec![],
+            plan_cost: 0.0,
+        }
+    }
+
+    fn reset(&mut self, state: &Value) {
+        let nb = state["bots"].as_array().unwrap().len();
+        self.cfg = Cfg::new(nb);
+        let st = Store::new(state, &self.cfg);
+        self.item_type = state["items"].as_array().unwrap().iter().map(|i| st.type_ix[i["type"].as_str().unwrap()]).collect();
+        self.plans = vec![vec![]; nb];
+        self.held_pref = vec![vec![]; nb];
+        self.stuck = vec![0; nb];
+        self.starve = vec![0; nb];
+        self.last_seen = vec![None; nb];
+        self.history = vec![VecDeque::new(); nb];
+        self.prev_pos = vec![None; nb];
+        self.routes = vec![vec![]; nb];
+        self.solo = None;
+        let sz = (self.cfg.horizon as usize + 3) * st.n;
+        self.stamp = vec![0; sz];
+        self.gbest = vec![INF; sz];
+        self.parent = vec![-1; sz];
+        self.epoch = 0;
+        self.store = Some(st);
+    }
+
+    fn parse(&mut self, state: &Value) -> Parsed {
+        let st = self.store.as_mut().unwrap();
+        let w = st.w;
+        let mut bots: Vec<&Value> = state["bots"].as_array().unwrap().iter().collect();
+        bots.sort_by_key(|b| b["id"].as_i64().unwrap());
+        let mut p = Parsed {
+            ids: vec![], pos: vec![], inv: vec![], inv_list: vec![], tstate: vec![], need: vec![], ready: vec![],
+            round: state["round"].as_i64().unwrap_or(0),
+            max_rounds: state["max_rounds"].as_i64().unwrap_or(300),
+        };
+        for b in bots {
+            p.ids.push(b["id"].as_i64().unwrap());
+            let (x, y) = pt(&b["position"]);
+            p.pos.push((y * w + x) as u16);
+            let mut c = [0i16; NT];
+            let mut l = vec![];
+            for t in b["inventory"].as_array().unwrap() {
+                let k = st.type_of(t.as_str().unwrap());
+                c[k as usize] += 1;
+                l.push(k);
+            }
+            p.inv.push(c);
+            p.inv_list.push(l);
+        }
+        let nt = st.load_cells.len();
+        p.tstate = vec![String::new(); nt];
+        p.need = vec![None; nt];
+        p.ready = vec![0.0; nt];
+        for t in state["trucks"].as_array().unwrap() {
+            let Some(&k) = st.truck_ix.get(&t["id"].as_i64().unwrap()) else { continue };
+            let s = t["state"].as_str().unwrap_or("").to_string();
+            let order = &t["order"];
+            let usable = s != "leaving" && order.is_object() && !order["complete"].as_bool().unwrap_or(false);
+            if usable {
+                let mut c = [0i16; NT];
+                for x in order["items_required"].as_array().unwrap() {
+                    c[st.type_of(x.as_str().unwrap()) as usize] += 1;
+                }
+                let mut d = [0i16; NT];
+                for x in order["items_delivered"].as_array().unwrap() {
+                    d[st.type_of(x.as_str().unwrap()) as usize] += 1;
+                }
+                let mut any = false;
+                for ty in 0..NT {
+                    c[ty] = (c[ty] - d[ty]).max(0);
+                    any |= c[ty] > 0;
+                }
+                if any {
+                    p.need[k] = Some(c);
+                    p.ready[k] = if s == "docked" { 0.0 } else { t["rounds_until_back"].as_i64().unwrap_or(0) as f64 };
+                }
+            }
+            p.tstate[k] = s;
+        }
+        p
+    }
+
+    fn move_to(&self, from: u16, to: u16) -> Action {
+        let st = self.store.as_ref().unwrap();
+        let (x, y) = st.xy(from);
+        let (nx, ny) = st.xy(to);
+        for (dx, dy, name) in MOVES {
+            if nx - x == dx && ny - y == dy {
+                return Action::Move(name);
+            }
+        }
+        Action::Wait
+    }
+
+    /// Space-time A* to any goal cell where the bot can stay `hold` steps.
+    /// `unplanned`: cells of bots not yet planned; they block step 1 and are discouraged after.
+    #[allow(clippy::too_many_arguments)]
+    fn astar(&mut self, me: i32, start: u16, goals: &[u16], goal_mask: &[bool], hold: i64, res: &Res, unplanned: &[bool],
+             back: Option<u16>) -> Option<Vec<u16>> {
+        let st = self.store.as_ref().unwrap();
+        let horizon = self.cfg.horizon;
+        let hmap = st.dist_to_set(goals);
+        let h0 = hget(&hmap, start)?;
+        let n = st.n;
+        self.epoch = self.epoch.wrapping_add(1);
+        if self.epoch == 0 {
+            self.stamp.iter_mut().for_each(|x| *x = 0);
+            self.epoch = 1;
+        }
+        let epoch = self.epoch;
+        let key = |c: u16, t: i32| t as usize * n + c as usize;
+        let can_hold = |c: u16, t: i32| -> bool {
+            let hi = std::cmp::min(t as i64 + hold, horizon as i64 + 2);
+            ((t as i64 + 1)..=hi).all(|k| res.can_be(me, c, k as usize))
+        };
+        let k0 = key(start, 0);
+        self.stamp[k0] = epoch;
+        self.gbest[k0] = 0.0;
+        self.parent[k0] = -1;
+        let mut heap = BinaryHeap::new();
+        let (sx, sy) = st.xy(start);
+        heap.push(HE { f: h0, g: 0.0, t: 0, cx: sx, cy: sy, c: start });
+        let mut best_partial = k0;
+        let mut best_score = (0i32, h0);
+        let mut expansions = 0usize;
+        let mut found: Option<usize> = None;
+        while let Some(HE { f, g, t, c, .. }) = heap.pop() {
+            let kc = key(c, t);
+            if self.stamp[kc] == epoch && g > self.gbest[kc] {
+                continue;
+            }
+            expansions += 1;
+            if goal_mask[c as usize] && can_hold(c, t) {
+                found = Some(kc);
+                break;
+            }
+            if (-t, f) < best_score {
+                best_partial = kc;
+                best_score = (-t, f);
+            }
+            if t >= horizon || expansions > self.cfg.max_exp {
+                continue;
+            }
+            let nt = t + 1;
+            let nb = &st.nbrs[c as usize];
+            for idx in 0..=nb.len() {
+                let nc = if idx < nb.len() { nb[idx] } else { c };
+                let Some(hn) = hget(&hmap, nc) else { continue };
+                if !res.can_be(me, nc, nt as usize) {
+                    continue;
+                }
+                // Waiting now costs a little more than waiting later.
+                let mut cost = if nc == c { 1.0 + 0.02 * (horizon - t) as f64 } else { 1.0 };
+                if st.load_row[nc as usize] && !goal_mask[nc as usize] {
+                    cost += self.cfg.row_tax; // keep through-traffic off the bay row
+                }
+                if nc != c {
+                    if !res.can_arrive(me, nc, nt as usize) {
+                        continue;
+                    }
+                    if unplanned[nc as usize] {
+                        if nt == 1 {
+                            continue;
+                        }
+                        cost = 1.6;
+                    }
+                    if nt == 1 && Some(nc) == back {
+                        cost += 1.5; // discourage undoing last round's move
+                    }
+                }
+                let ng = g + cost;
+                let kn = key(nc, nt);
+                if self.stamp[kn] != epoch || ng < self.gbest[kn] {
+                    self.stamp[kn] = epoch;
+                    self.gbest[kn] = ng;
+                    self.parent[kn] = kc as i32;
+                    let (x, y) = st.xy(nc);
+                    heap.push(HE { f: ng + hn, g: ng, t: nt, cx: x, cy: y, c: nc });
+                }
+            }
+        }
+        let mut k = found.unwrap_or(best_partial) as i32;
+        let mut path = Vec::new();
+        while k >= 0 {
+            path.push((k as usize % n) as u16);
+            k = self.parent[k as usize];
+        }
+        path.reverse();
+        Some(path)
+    }
+
+    /// Plan movers in priority order. Returns (actions, first bot left in a conflict).
+    fn plan_moves(&mut self, p: &Parsed, intents: &[Intent], order: &[usize], t0: Instant) -> (Vec<Action>, Option<usize>) {
+        let (n, spawn, horizon) = {
+            let st = self.store.as_ref().unwrap();
+            (st.n, st.spawn, self.cfg.horizon)
+        };
+        let nb = p.pos.len();
+        let mut res = Res::new(spawn, n, horizon);
+        for b in 0..nb {
+            res.occ[p.pos[b] as usize] = b as i32;
+        }
+        let mut acts = vec![Action::Wait; nb];
+        for b in 0..nb {
+            if let Intent::Act(a) = &intents[b] {
+                acts[b] = a.clone();
+                res.add(b as i32, &[p.pos[b]], 1, horizon);
+            }
+        }
+        let mut unplanned_cnt = vec![0u8; n];
+        for &b in order {
+            unplanned_cnt[p.pos[b] as usize] += 1;
+        }
+        let mut failed = None;
+        self.plan_cost = 0.0;
+        let mut goal_mask = vec![false; n];
+        for &b in order {
+            let pb = p.pos[b];
+            unplanned_cnt[pb as usize] -= 1;
+            let Intent::Go { goals, hold, rank } = &intents[b] else { continue };
+            let mut others: Vec<bool> = unplanned_cnt.iter().map(|&k| k > 0).collect();
+            if let Some(s) = spawn {
+                others[s as usize] = false;
+            }
+            for &g in goals {
+                goal_mask[g as usize] = true;
+            }
+            let mut path = None;
+            if t0.elapsed().as_secs_f64() < self.cfg.round_budget {
+                path = self.astar(b as i32, pb, goals, &goal_mask, *hold, &res, &others, self.prev_pos[b]);
+            }
+            for &g in goals {
+                goal_mask[g as usize] = false;
+            }
+            let weight = rank_w(*rank);
+            let hmap = self.store.as_ref().unwrap().dist_to_set(goals);
+            let hd = |c: u16| hget(&hmap, c).unwrap_or(50.0);
+            match path {
+                Some(path) if path.len() >= 2 => {
+                    let end = *path.last().unwrap();
+                    let used = if goals.binary_search(&end).is_ok() { (path.len() - 1) as f64 } else { horizon as f64 };
+                    self.plan_cost += weight * (used + hd(end));
+                    res.add(b as i32, &path, *hold, horizon);
+                    acts[b] = self.move_to(path[0], path[1]);
+                }
+                _ => {
+                    if failed.is_none() && !(res.can_be(b as i32, pb, 1) && res.can_be(b as i32, pb, 2)) {
+                        failed = Some(b); // standing still breaks someone else's plan
+                    }
+                    res.add(b as i32, &[pb], horizon as i64 + 2, horizon);
+                    acts[b] = Action::Wait;
+                    self.plan_cost += weight * (horizon as f64 + hd(pb));
+                }
+            }
+        }
+        (acts, failed)
+    }
+
+    fn park_goals(&self, pb: u16, central: bool) -> Vec<u16> {
+        let st = self.store.as_ref().unwrap();
+        let (list, mask) = if central { (&st.central_park, &st.central_mask) } else { (&st.parking, &st.parking_mask) };
+        if mask[pb as usize] {
+            let mut g = vec![pb];
+            g.extend(st.nbrs[pb as usize].iter().copied().filter(|&c| mask[c as usize]));
+            g.sort();
+            g
+        } else {
+            list.clone()
+        }
+    }
+
+    fn solo_step(&mut self, p: &Parsed) -> Vec<Action> {
+        if self.solo.is_none() {
+            self.solo = Some(Solo::new(self.store.as_ref().unwrap(), &self.item_type));
+        }
+        let st = self.store.as_ref().unwrap();
+        let (pb, inv) = (p.pos[0], p.inv[0]);
+        let need: Vec<(usize, TC)> = (0..p.need.len()).filter_map(|t| p.need[t].map(|c| (t, c))).collect();
+        if let Some(here) = st.here_truck(pb) {
+            if p.tstate[here] == "docked" {
+                if let Some(nd) = p.need[here] {
+                    if (0..NT).any(|ty| inv[ty] > 0 && nd[ty] > 0) {
+                        return vec![Action::Load];
+                    }
+                }
+            }
+        }
+        let stop = self.solo.as_ref().unwrap().plan(st, pb, &inv, &need, &p.ready);
+        let goal: Vec<u16> = match stop {
+            None => {
+                if st.parking_mask[pb as usize] { vec![pb] } else { st.parking.clone() }
+            }
+            Some(SStop::P { item, cell }) => {
+                if pb == cell {
+                    return vec![Action::Pick(item)];
+                }
+                vec![cell]
+            }
+            Some(SStop::L { tr, cell }) => {
+                if st.load_cells[tr].contains(&pb) {
+                    return vec![Action::Wait];
+                }
+                vec![cell]
+            }
+        };
+        let dist = st.dist_to_set(&goal);
+        let mut cands = st.nbrs[pb as usize].clone();
+        cands.push(pb);
+        let nxt = *cands.iter().min_by(|&&a, &&b| {
+            let da = hget(&dist, a).unwrap_or(INF);
+            let db = hget(&dist, b).unwrap_or(INF);
+            da.partial_cmp(&db).unwrap().then((a != pb).cmp(&(b != pb)))
+        }).unwrap();
+        vec![self.move_to(pb, nxt)]
+    }
+
+    /// Small fleets: each bot owns one truck (dedicated) and runs the lookahead for it.
+    fn multi_solo(&mut self, p: &Parsed, t0: Instant) -> Vec<Action> {
+        if self.solo.is_none() {
+            self.solo = Some(Solo::new(self.store.as_ref().unwrap(), &self.item_type));
+        }
+        let nb = p.pos.len();
+        let horizon = self.cfg.horizon as i64;
+        let mut left: Vec<Option<TC>> = p.need.clone();
+        let mut total_need = [0i16; NT];
+        for nd in p.need.iter().flatten() {
+            for ty in 0..NT {
+                total_need[ty] += nd[ty];
+            }
+        }
+        let mut order: Vec<usize> = (0..nb).collect();
+        order.sort_by_key(|&b| -(0..NT).map(|ty| p.inv[b][ty].min(total_need[ty]) as i32).sum::<i32>());
+        let mut sorted_ids: Vec<(i64, usize)> = {
+            let st = self.store.as_ref().unwrap();
+            st.truck_ids.iter().enumerate().map(|(k, &id)| (id, k)).collect()
+        };
+        sorted_ids.sort();
+        let mut intents = vec![Intent::Act(Action::Wait); nb];
+        for &b in &order {
+            let st = self.store.as_ref().unwrap();
+            let pb = p.pos[b];
+            let inv = p.inv[b];
+            let own = sorted_ids[(p.ids[b] as usize) % sorted_ids.len()].1;
+            let left_b: Vec<(usize, TC)> = left[own].map(|c| vec![(own, c)]).unwrap_or_default();
+            if let Some(here) = st.here_truck(pb) {
+                if p.tstate[here] == "docked" {
+                    if let Some(&(_, lb)) = left_b.iter().find(|x| x.0 == here) {
+                        if (0..NT).any(|ty| inv[ty] > 0 && lb[ty] > 0) {
+                            intents[b] = Intent::Act(Action::Load);
+                            if let Some(l) = left[here].as_mut() {
+                                for ty in 0..NT {
+                                    l[ty] -= inv[ty].min(l[ty]).max(0);
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                }
+            }
+            let stop = self.solo.as_ref().unwrap().plan(st, pb, &inv, &left_b, &p.ready);
+            intents[b] = match stop {
+                None => Intent::Go { goals: self.park_goals(pb, false), hold: horizon + 2, rank: 4 },
+                Some(SStop::P { item, cell }) => {
+                    if pb == cell { Intent::Act(Action::Pick(item)) } else { Intent::Go { goals: vec![cell], hold: 2, rank: 1 } }
+                }
+                Some(SStop::L { tr, .. }) => {
+                    let mut cells = st.load_cells[tr].clone();
+                    cells.sort();
+                    if cells.contains(&pb) {
+                        Intent::Go { goals: vec![pb], hold: horizon + 2, rank: 0 }
+                    } else {
+                        let r = p.ready[tr];
+                        Intent::Go { goals: cells, hold: f64::max(2.0, r + 2.0) as i64, rank: if r == 0.0 { 0 } else { 2 } }
+                    }
+                }
+            };
+        }
+        let movers: Vec<usize> = (0..nb).filter(|&b| matches!(intents[b], Intent::Go { .. })).collect();
+        for &b in &movers {
+            if let Intent::Go { rank, .. } = intents[b] {
+                self.starve[b] = if rank <= 1 { self.starve[b] + 1 } else { 0 };
+            }
+        }
+        let mut order_ids = movers.clone();
+        let key = |b: usize, s: &Brain| -> f64 {
+            let Intent::Go { rank, .. } = intents[b] else { return 0.0 };
+            rank as f64 - (s.stuck[b].min(12) as f64) / 3.0 - s.starve[b] as f64 / 4.0
+        };
+        order_ids.sort_by(|&a, &b| key(a, self).partial_cmp(&key(b, self)).unwrap().then(a.cmp(&b)));
+        let mut acts = vec![];
+        for _ in 0..4 {
+            let (a, failed) = self.plan_moves(p, &intents, &order_ids, t0);
+            acts = a;
+            let Some(f) = failed else { break };
+            order_ids.retain(|&x| x != f);
+            order_ids.insert(0, f);
+        }
+        acts
+    }
+
+    fn decide(&mut self, state: &Value) -> Vec<Value> {
+        let t0 = Instant::now();
+        let need_reset = match &self.store {
+            None => true,
+            Some(st) => st.w as i64 != state["grid"]["width"].as_i64().unwrap_or(0),
+        };
+        if need_reset {
+            self.reset(state);
+            self.game_t0 = t0;
+        }
+        let p = self.parse(state);
+        let nb = p.pos.len();
+        // Spend more planning time only while the whole game stays well inside its limit.
+        let base = Cfg::new(nb);
+        let done = p.round as f64;
+        let used = (t0 - self.game_t0).as_secs_f64();
+        let rounds_left = ((p.max_rounds - p.round).max(1)) as f64;
+        let allowed = (0.8 * base.game_limit - used) / rounds_left;
+        let big = base.big_budget > 1.0 && (done < 10.0 || allowed > 1.3 * used / done);
+        let f = if big { base.big_budget } else { 1.0 };
+        self.cfg.assign_budget = base.assign_budget * f;
+        self.cfg.pp_budget = base.pp_budget * f;
+        self.cfg.pp_tries = (base.pp_tries as f64 * f).round() as usize;
+
+        // Stuck: no pickup/load and only revisiting recent cells (covers oscillation).
+        for b in 0..nb {
+            if self.last_seen[b] != Some(p.inv[b]) {
+                self.starve[b] = 0;
+            }
+            if self.last_seen[b] != Some(p.inv[b]) || !self.history[b].contains(&p.pos[b]) {
+                self.stuck[b] = 0;
+            } else {
+                self.stuck[b] += 1;
+            }
+            self.prev_pos[b] = self.history[b].back().copied();
+            self.history[b].push_back(p.pos[b]);
+            if self.history[b].len() > 6 {
+                self.history[b].pop_front();
+            }
+            self.last_seen[b] = Some(p.inv[b]);
+        }
+
+        let acts = if nb == 1 {
+            self.solo_step(&p)
+        } else if nb <= self.cfg.multi_solo {
+            self.multi_solo(&p, t0)
+        } else {
+            self.fleet(&p, t0)
+        };
+        let elapsed = t0.elapsed().as_secs_f64();
+        if elapsed > 0.3 {
+            log(&format!("round {}: slow decision {:.2}s", p.round, elapsed));
+        }
+        let st = self.store.as_ref().unwrap();
+        acts.iter().enumerate().map(|(b, a)| {
+            let id = p.ids[b];
+            match a {
+                Action::Wait => json!({"bot": id, "action": "wait"}),
+                Action::Move(m) => json!({"bot": id, "action": m}),
+                Action::Pick(i) => json!({"bot": id, "action": "pick_up", "item_id": st.item_ids[*i]}),
+                Action::Load => json!({"bot": id, "action": "load"}),
+            }
+        }).collect()
+    }
+
+    fn fleet(&mut self, p: &Parsed, t0: Instant) -> Vec<Action> {
+        let nb = p.pos.len();
+        let ntr = p.need.len();
+        let horizon = self.cfg.horizon as i64;
+        let need = &p.need;
+        let mut remaining: Vec<TC> = need.iter().map(|n| n.unwrap_or([0; NT])).collect();
+
+        // 1. Commit carried items to trucks. Last round's commitments stand while still
+        // needed (stops flip-flopping); the rest go earliest-delivery first.
+        let mut held = vec![[0i32; MAXTR]; nb];
+        let mut commit: Vec<Vec<((u8, usize), i32)>> = vec![vec![]; nb];
+        let mut loose = vec![];
+        fn add(v: &mut Vec<((u8, usize), i32)>, k: (u8, usize), n: i32) {
+            if let Some(e) = v.iter_mut().find(|e| e.0 == k) {
+                e.1 += n;
+            } else {
+                v.push((k, n));
+            }
+        }
+        for b in 0..nb {
+            let mut prev = self.held_pref[b].clone();
+            for (idx, &ty) in p.inv_list[b].iter().enumerate() {
+                let tr = prev.iter().find(|e| e.0.0 == ty && e.1 > 0 && remaining[e.0.1][ty as usize] > 0).map(|x| x.0.1);
+                let Some(tr) = tr else {
+                    loose.push((b, idx, ty));
+                    continue;
+                };
+                add(&mut prev, (ty, tr), -1);
+                remaining[tr][ty as usize] -= 1;
+                held[b][tr] += 1;
+                add(&mut commit[b], (ty, tr), 1);
+            }
+        }
+        let st = self.store.as_ref().unwrap();
+        let mut cands = vec![];
+        for &(b, idx, ty) in &loose {
+            for tr in 0..ntr {
+                if let Some(nd) = need[tr] {
+                    if nd[ty as usize] > 0 {
+                        let (dd, _) = st.d_load(p.pos[b], tr);
+                        cands.push((f64::max(dd, p.ready[tr]), b, idx, tr, ty));
+                    }
+                }
+            }
+        }
+        cands.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then((a.1, a.2, a.3, a.4).cmp(&(b.1, b.2, b.3, b.4))));
+        let mut used = std::collections::HashSet::new();
+        for &(_, b, idx, tr, ty) in &cands {
+            if used.contains(&(b, idx)) || remaining[tr][ty as usize] <= 0 {
+                continue;
+            }
+            used.insert((b, idx));
+            remaining[tr][ty as usize] -= 1;
+            held[b][tr] += 1;
+            add(&mut commit[b], (ty, tr), 1);
+        }
+        self.held_pref = commit;
+
+        // 2. Regret-insertion assignment (+ LNS), warm-started from last round's routes.
+        let deadline = t0 + std::time::Duration::from_secs_f64(self.cfg.assign_budget);
+        let new_routes = {
+            let mut ra = Regret {
+                st,
+                ready: &p.ready,
+                cache: HashMap::new(),
+                pos: p.pos.clone(),
+                held: held.clone(),
+                base_load: p.inv_list.iter().map(|l| l.len() as i32).collect(),
+                room: p.inv_list.iter().map(|l| CAPACITY - l.len() as i32).collect(),
+                type_dist: HashMap::new(),
+                routes: vec![vec![]; nb],
+                arrivals: vec![vec![-1.0; nb]; ntr],
+                open: vec![],
+            };
+            let mut left: Vec<TC> = remaining.iter().map(|c| {
+                let mut x = *c;
+                x.iter_mut().for_each(|v| *v = (*v).max(0));
+                x
+            }).collect();
+            for b in 0..nb {
+                let mut kept: Vec<Stop> = vec![];
+                let mut picks = 0;
+                for s in &self.routes[b] {
+                    match *s {
+                        Stop::P { typ, tr, item, .. } => {
+                            if picks < ra.room[b] && left[tr as usize][typ as usize] > 0 && !st.access[item as usize].is_empty() {
+                                left[tr as usize][typ as usize] -= 1;
+                                let cell = *st.access[item as usize].iter().min_by(|&&a, &&c| st.d(p.pos[b], a).partial_cmp(&st.d(p.pos[b], c)).unwrap()).unwrap();
+                                kept.push(Stop::P { typ, tr, item, cell });
+                                picks += 1;
+                            }
+                        }
+                        Stop::L { tr } => {
+                            let used_tr = held[b][tr as usize] > 0 || kept.iter().any(|k| matches!(k, Stop::P { tr: t, .. } if *t == tr));
+                            if used_tr && !kept.contains(s) {
+                                kept.push(*s);
+                            }
+                        }
+                    }
+                }
+                for tr in 0..ntr {
+                    if held[b][tr] > 0 && !kept.contains(&Stop::L { tr: tr as u8 }) {
+                        kept.push(Stop::L { tr: tr as u8 });
+                    }
+                }
+                let pick_list: Vec<Stop> = kept.iter().copied().filter(|s| matches!(s, Stop::P { .. })).collect();
+                for s in pick_list {
+                    let Stop::P { tr, .. } = s else { continue };
+                    let i = kept.iter().position(|k| *k == s).unwrap();
+                    if !kept[i..].contains(&Stop::L { tr }) {
+                        kept.push(Stop::L { tr });
+                    }
+                }
+                let mut stops = kept.clone();
+                if ra.route(b, &stops).1 == INF {
+                    // Previous order no longer valid: rebuild loads, drop kept picks.
+                    for s in &kept {
+                        if let Stop::P { typ, tr, .. } = *s {
+                            left[tr as usize][typ as usize] += 1;
+                        }
+                    }
+                    stops = ra.initial(b);
+                } else if self.routes[b].is_empty() && !stops.iter().any(|s| matches!(s, Stop::P { .. })) {
+                    stops = ra.initial(b);
+                }
+                ra.commit(b, stops);
+            }
+            let mut units = vec![];
+            for tr in 0..ntr {
+                for ty in 0..NT {
+                    for _ in 0..left[tr][ty] {
+                        units.push((tr as u8, ty as u8));
+                    }
+                }
+            }
+            ra.open = ra.repair(units, deadline);
+            let mut score = ra.total();
+            loop {
+                if Instant::now() + std::time::Duration::from_micros(2000) >= deadline {
+                    break;
+                }
+                let planned: Vec<(usize, usize)> = (0..nb).flat_map(|b| {
+                    ra.routes[b].iter().enumerate().filter(|(_, s)| matches!(s, Stop::P { .. })).map(move |(i, _)| (b, i)).collect::<Vec<_>>()
+                }).collect();
+                if planned.len() < 2 {
+                    break;
+                }
+                let saved = (ra.routes.clone(), ra.arrivals.clone(), ra.open.clone());
+                let mut chosen: Vec<(usize, usize)> = self.rng.sample(planned.len(), planned.len().min(3)).into_iter().map(|k| planned[k]).collect();
+                chosen.sort_by_key(|x| std::cmp::Reverse(x.1));
+                let mut removed = vec![];
+                for (b, i) in chosen {
+                    if let Stop::P { typ, tr, .. } = ra.routes[b][i] {
+                        removed.push((tr, typ));
+                        ra.remove_pick(b, i);
+                    }
+                }
+                let mut units = removed;
+                units.extend(ra.open.iter().copied());
+                ra.open = ra.repair(units, deadline);
+                let new_score = ra.total();
+                if new_score < score - 1e-9 {
+                    score = new_score;
+                } else {
+                    ra.routes = saved.0;
+                    ra.arrivals = saved.1;
+                    ra.open = saved.2;
+                }
+            }
+            ra.routes
+        };
+        self.routes = new_routes;
+        self.plans = self.routes.iter().map(|r| r.iter().filter_map(|s| match *s {
+            Stop::P { typ, tr, item, .. } => Some((item as usize, typ, tr as usize)),
+            _ => None,
+        }).collect()).collect();
+
+        // 3. Each bot's immediate action or movement goal.
+        let mut intents = vec![Intent::Act(Action::Wait); nb];
+        for b in 0..nb {
+            let st = self.store.as_ref().unwrap();
+            let pb = p.pos[b];
+            if let Some(here) = st.here_truck(pb) {
+                if p.tstate[here] == "docked" {
+                    if let Some(nd) = need[here] {
+                        if p.inv_list[b].iter().any(|&ty| nd[ty as usize] > 0) {
+                            intents[b] = Intent::Act(Action::Load);
+                            continue;
+                        }
+                    }
+                }
+            }
+            let first_load = match self.routes[b].first() {
+                Some(Stop::L { tr }) if held[b][*tr as usize] > 0 => Some(*tr as usize),
+                _ => None,
+            };
+            if !self.plans[b].is_empty() && first_load.is_none() {
+                let (item0, ty, _tr) = self.plans[b][0];
+                let adjacent = st.items_by_type[ty as usize].iter().copied().find(|&i| st.access[i].contains(&pb));
+                if let Some(it) = adjacent {
+                    intents[b] = Intent::Act(Action::Pick(it));
+                    self.plans[b].remove(0);
+                    if matches!(self.routes[b].first(), Some(Stop::P { .. })) {
+                        self.routes[b].remove(0);
+                    }
+                } else {
+                    let mut g = st.access[item0].clone();
+                    g.sort();
+                    intents[b] = Intent::Go { goals: g, hold: 2, rank: 1 };
+                }
+                continue;
+            }
+            if held[b].iter().any(|&n| n > 0) {
+                let tr = match first_load {
+                    Some(t) => t,
+                    None => {
+                        let trucks: Vec<usize> = (0..ntr).filter(|&t| held[b][t] > 0).collect();
+                        let closing: Vec<usize> = trucks.iter().copied().filter(|&t| remaining[t].iter().all(|&v| v <= 0)).collect();
+                        self.route_order(pb, &trucks, &p.ready, &closing)[0]
+                    }
+                };
+                let st = self.store.as_ref().unwrap();
+                let (dd, _) = st.d_load(pb, tr);
+                let r = p.ready[tr];
+                if st.load_cells[tr].contains(&pb) {
+                    intents[b] = Intent::Go { goals: vec![pb], hold: horizon + 2, rank: 0 };
+                } else if r - dd > self.cfg.stage_margin {
+                    // Truck still away: wait at a staging cell off the corridor.
+                    let goals = if st.staging_mask[tr][pb as usize] { vec![pb] } else { st.staging[tr].clone() };
+                    intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 3 };
+                } else {
+                    let mut cells = st.load_cells[tr].clone();
+                    cells.sort();
+                    let hold = f64::max(2.0, r - dd + 2.0);
+                    intents[b] = Intent::Go { goals: cells, hold: if hold.is_finite() { hold as i64 } else { 2 }, rank: if r == 0.0 { 0 } else { 2 } };
+                }
+                continue;
+            }
+            intents[b] = Intent::Go { goals: self.park_goals(pb, self.cfg.central_park), hold: horizon + 2, rank: 4 };
+        }
+
+        // 4. Prioritized planning: acting bots, then stuck bots, then by role. A bot that cannot
+        // get out of a higher-priority bot's way jumps to the front and planning restarts.
+        let movers: Vec<usize> = (0..nb).filter(|&b| matches!(intents[b], Intent::Go { .. })).collect();
+        for &b in &movers {
+            if let Intent::Go { rank, .. } = intents[b] {
+                if rank <= 1 {
+                    self.starve[b] += 1;
+                }
+            }
+        }
+        let mut keyed: Vec<(f64, f64, usize)> = movers.iter().map(|&b| {
+            let Intent::Go { goals, rank, .. } = &intents[b] else { unreachable!() };
+            let jitter = if self.stuck[b] > 3 { self.rng.random() * 3.0 } else { 0.0 };
+            let togo = if *rank <= 1 {
+                hget(&self.store.as_ref().unwrap().dist_to_set(goals), p.pos[b]).unwrap_or(INF)
+            } else {
+                0.0
+            };
+            (*rank as f64 - (self.stuck[b].min(12) as f64) / 3.0 - self.starve[b] as f64 / 4.0 + jitter, togo, b)
+        }).collect();
+        keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.1.partial_cmp(&b.1).unwrap()).then(a.2.cmp(&b.2)));
+        let mut order: Vec<usize> = keyed.iter().map(|k| k.2).collect();
+        let mut acts = vec![];
+        for _ in 0..4 {
+            let (a, failed) = self.plan_moves(p, &intents, &order, t0);
+            acts = a;
+            match failed {
+                Some(f) if t0.elapsed().as_secs_f64() <= self.cfg.round_budget / 2.0 => {
+                    order.retain(|&x| x != f);
+                    order.insert(0, f);
+                }
+                _ => break,
+            }
+        }
+        // Randomized priority orders (Bennewitz, Burgard & Thrun, RAS 2002): try perturbed
+        // orders and keep the joint plan with the lowest weighted arrival estimate.
+        let mut best_cost = self.plan_cost;
+        let tries = if nb >= self.cfg.pp_min_bots && !order.is_empty() { self.cfg.pp_tries } else { 0 };
+        for _ in 0..tries {
+            if t0.elapsed().as_secs_f64() > self.cfg.pp_budget {
+                break;
+            }
+            let mut alt = order.clone();
+            for _ in 0..std::cmp::max(1, alt.len() / 4) {
+                let i = self.rng.randrange(alt.len());
+                let j = (i as i64 - self.rng.randint(1, 3)).max(0) as usize;
+                let x = alt.remove(i);
+                alt.insert(j, x);
+            }
+            let (a2, f2) = self.plan_moves(p, &intents, &alt, t0);
+            if f2.is_none() && self.plan_cost < best_cost {
+                best_cost = self.plan_cost;
+                acts = a2;
+                order = alt;
+            }
+        }
+        acts
+    }
+
+    /// Truck visit order for carried items: cheapest overall (with CLOSE_W x delay at trucks
+    /// whose orders the bot would close), then the order that serves early trucks first.
+    fn route_order(&self, pos: u16, trucks: &[usize], ready: &[f64], closing: &[usize]) -> Vec<usize> {
+        let st = self.store.as_ref().unwrap();
+        let mut earliest = [0.0f64; MAXTR];
+        for &tr in closing {
+            let (dd, _) = st.d_load(pos, tr);
+            earliest[tr] = f64::max(dd, ready[tr]) + 1.0;
+        }
+        let orders = if trucks.len() <= 3 { permutations(trucks) } else { vec![trucks.to_vec()] };
+        let mut best = ((INF, INF, INF), orders[0].clone());
+        for o in orders {
+            let (mut tt, mut c, mut delay, mut arrivals) = (0.0, pos, 0.0, 0.0);
+            for &tr in &o {
+                let (dd, lc) = st.d_load(c, tr);
+                let Some(lc) = lc else {
+                    tt = INF;
+                    break;
+                };
+                tt = f64::max(tt + dd, ready[tr]) + 1.0;
+                c = lc;
+                arrivals += tt;
+                if closing.contains(&tr) {
+                    delay += f64::max(0.0, tt - earliest[tr]);
+                }
+            }
+            let score = (tt + self.cfg.close_w * delay, tt, arrivals);
+            if score < best.0 {
+                best = (score, o);
+            }
+        }
+        best.1
+    }
+}
+
+fn main() {
+    let mut brain = Brain::new();
+    let stdin = io::stdin();
+    let mut out = io::stdout().lock();
+    std::panic::set_hook(Box::new(|info| log(&format!("panic: {info}"))));
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(msg) = serde_json::from_str::<Value>(line) else {
+            log("could not parse input line");
+            continue;
+        };
+        match msg["type"].as_str() {
+            Some("hello") => {
+                writeln!(out, "{}", json!({"type": "ready", "protocol_version": 1})).ok();
+                out.flush().ok();
+            }
+            Some("game_state") => {
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| brain.decide(&msg)));
+                let actions = match r {
+                    Ok(a) => a,
+                    Err(_) => {
+                        // Never die mid-game; all bots wait instead.
+                        log(&format!("round {}: error, waiting", msg["round"]));
+                        brain.plans.iter_mut().for_each(|p| p.clear());
+                        brain.routes.iter_mut().for_each(|r| r.clear());
+                        vec![]
+                    }
+                };
+                writeln!(out, "{}", json!({"round": msg["round"], "actions": actions})).ok();
+                out.flush().ok();
+            }
+            Some("game_over") | Some("game_end") => {
+                log(&format!("{}: {}", msg["type"], msg));
+                break;
+            }
+            _ => {}
+        }
+    }
+}

@@ -338,7 +338,8 @@ def main():
 
     stores = STORES if args.store == "all" else args.store.split(",")
     seeds = parse_seeds(args.seeds)
-    cmd = [sys.executable, "-u", os.path.abspath(args.bot)]
+    bot = os.path.abspath(args.bot)
+    cmd = [sys.executable, "-u", bot] if bot.endswith(".py") else [bot]  # .py or an executable
     jobs = [(st, sd) for st in stores for sd in seeds]
     results = []
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
