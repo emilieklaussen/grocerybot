@@ -57,7 +57,7 @@ impl Cfg {
             row_tax: tune_f("ROW_TAX", 0.5),
             round_budget: tune_f("ROUND_BUDGET", 0.9),
             assign_budget: tune_f("ASSIGN_BUDGET", 0.15),
-            pp_tries: tune_i("PP_TRIES", 4) as usize,
+            pp_tries: tune_i("PP_TRIES", 16) as usize, // Rust affords 4x the Python tries (+12 on Nightmare)
             pp_min_bots: tune_i("PP_MIN_BOTS", 20) as usize,
             pp_budget: tune_f("PP_BUDGET", 0.35),
             multi_solo: tune_i("MULTI_SOLO", 3) as usize,

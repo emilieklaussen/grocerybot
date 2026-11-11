@@ -523,7 +523,10 @@ space-time A*, randomized priority orders for 4+). `grocerybot.toml` now runs `r
 Hard 246/224, Expert 283/269, Nightmare 683/657. 32-seed comparison (seeds 501–532, Rust − Python): Easy **−3.0 ± 2.4** (worse; tie-break
 differences in the lookahead planner), Medium +1.4 ± 6.5, Hard +3.7 ± 5.8, Expert −1.1 ± 6.6, Nightmare −7.9 ± 8.2.
 ❌ At the same budgets the port is no better, so `grocerybot.toml` is back on `bot.py`. Rust only pays off if its
-speed buys more search: ⏳ testing 4× more priority-order tries on Nightmare.
+speed buys more search: Rust with 4× the priority-order tries (16 base, ×2.5 = 40 on Nightmare) vs
+Python on Nightmare: ✅ **+12.2 ± 11.2** (32 seeds, 678.2 → 690.4; vs Rust at 10 tries +20.1 ± 10.4); a game
+takes ~160 s in the simulator. Added `play.py` launcher: Rust for 20+ bots, `bot.py` otherwise.
+⏳ Launcher being checked on 16 Nightmare seeds before it becomes the game command.
 
 Ranked, one game each (Rust): Easy 168 · Medium 219 · Hard 255 · Expert 264 · Nightmare 666 (222 s of the
 300 s limit, no timeouts). No new bests (196 / 247 / 266 / 280 / 688). Single games are within the usual spread
