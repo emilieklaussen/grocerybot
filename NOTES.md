@@ -532,7 +532,8 @@ alone ~660 robot-rounds). Four outer-column cells were in `central_park`.
 **Rust/C++ rewrite: not worth it now.** Most of the compute gain arrives by ×2.5, which Python already
 fits; ×8 adds only ~+7 more on Nightmare, and Easy/Medium are not compute-bound (depth tests: no gain).
 Shipped: edge-free parking + `BIG_BUDGET` 2.5 on Nightmare with a game-clock guard (falls back to base
-budgets if projected time exceeds 80% of the limit). ⏳ Combined version being verified on 32 seeds.
+budgets if projected time exceeds 80% of the limit). ✅ Combined version verified: **+33.0 ± 9.3** on 32
+Nightmare seeds (645.2 → 678.2), no timeouts, worst reply 0.71 s. Next: ranked Nightmare A/B when wanted.
 
 ### Medium plan (next steps, from 2026-10-30)
 
