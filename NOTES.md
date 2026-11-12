@@ -527,6 +527,10 @@ speed buys more search: Rust with 4× the priority-order tries (16 base, ×2.5 =
 Python on Nightmare: ✅ **+12.2 ± 11.2** (32 seeds, 678.2 → 690.4; vs Rust at 10 tries +20.1 ± 10.4); a game
 takes ~160 s in the simulator. Added `play.py` launcher: Rust for 20+ bots, `bot.py` otherwise.
 ✅ Launcher on 16 Nightmare seeds: +15.3 ± 10.8 vs Python (690.3), no timeouts; `grocerybot.toml` now runs `play.py`.
+Ranked Nightmare with the launcher (2026-11-12): 676, 662, 643, 676, 662 — mean **663.8**, no new best (688);
+games took 212–229 s of 300. Above earlier Python ranked Nightmare (608–635 with older versions) but ~25 below
+the simulator mean (690); ranked games are slower per round (server round trips), so the time guard may be
+cutting the extra budget. Next: log which rounds run at reduced budget in ranked games.
 
 Ranked, one game each (Rust): Easy 168 · Medium 219 · Hard 255 · Expert 264 · Nightmare 666 (222 s of the
 300 s limit, no timeouts). No new bests (196 / 247 / 266 / 280 / 688). Single games are within the usual spread
