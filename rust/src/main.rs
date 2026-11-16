@@ -44,6 +44,8 @@ struct Cfg {
     central_park: bool,
     game_limit: f64,
     big_budget: f64,
+    truck_w: f64,
+    zone_park: bool,
 }
 
 impl Cfg {
@@ -65,6 +67,8 @@ impl Cfg {
             central_park: tune_i("CENTRAL_PARK", if bot_count >= 10 { 1 } else { 0 }) != 0,
             game_limit: if bot_count >= 20 { 300.0 } else { 120.0 },
             big_budget: tune_f("BIG_BUDGET", if bot_count >= 20 { 2.5 } else { 1.0 }),
+            truck_w: tune_f("TRUCK_W", 0.0),
+            zone_park: tune_i("ZONE_PARK", 0) != 0,
         }
     }
 }
@@ -143,6 +147,7 @@ struct Store {
     central_mask: Vec<bool>,
     staging: Vec<Vec<u16>>,
     staging_mask: Vec<Vec<bool>>,
+    zone_goals: Vec<Vec<u16>>, // per aisle segment: the parking cells at its ends
     dist: Vec<u16>, // all pairs, row = source
     set_cache: RefCell<HashMap<Vec<u16>, Rc<Vec<u16>>>>,
 }
@@ -233,7 +238,7 @@ impl Store {
             w, h, n, walk, nbrs, item_ids, item_ix, access, items_by_type, type_ix, truck_ix, truck_ids, load_cells,
             load_mask, spawn,
             parking: vec![], parking_mask: vec![], load_row: vec![], central_park: vec![], central_mask: vec![],
-            staging: vec![], staging_mask: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()),
+            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()),
         };
         // All-pairs distances.
         let mut dist = vec![UNREACH; n * n];
@@ -309,6 +314,46 @@ impl Store {
             }
             st.staging.push(ranked);
             st.staging_mask.push(mask);
+        }
+        // Aisle segments: connected shelf-side cells in rows that hold shelves (a cross row
+        // splits a column into two segments). Each segment's goal cells are the parking cells
+        // closest to it, i.e. its ends.
+        let mut shelf_row = vec![false; h as usize];
+        for it in items {
+            shelf_row[pt(&it["position"]).1 as usize] = true;
+        }
+        let in_aisle: Vec<bool> = (0..n).map(|c| access_mask[c] && shelf_row[c / w as usize]).collect();
+        let mut comp = vec![usize::MAX; n];
+        let mut segs: Vec<Vec<u16>> = vec![];
+        for c0 in 0..n {
+            if !in_aisle[c0] || comp[c0] != usize::MAX {
+                continue;
+            }
+            let k = segs.len();
+            let mut cells = vec![c0 as u16];
+            comp[c0] = k;
+            let mut i = 0;
+            while i < cells.len() {
+                let c = cells[i] as usize;
+                for &nb in &st.nbrs[c] {
+                    if in_aisle[nb as usize] && comp[nb as usize] == usize::MAX {
+                        comp[nb as usize] = k;
+                        cells.push(nb);
+                    }
+                }
+                i += 1;
+            }
+            cells.sort();
+            segs.push(cells);
+        }
+        segs.sort_by_key(|s| s.iter().map(|&c| (c as i32 % w, c as i32 / w)).min().unwrap());
+        for seg in &segs {
+            let d = st.bfs(seg);
+            let mut ranked: Vec<u16> = parking.iter().copied().filter(|&c| d[c as usize] != UNREACH).collect();
+            ranked.sort_by_key(|&c| (d[c as usize], c as i32 % w, c as i32 / w));
+            ranked.truncate(3);
+            ranked.sort();
+            st.zone_goals.push(ranked);
         }
         st.parking = parking;
         st
@@ -473,6 +518,8 @@ struct Regret<'a> {
     routes: Vec<Vec<Stop>>,
     arrivals: Vec<Vec<f64>>, // [truck][bot], -1 = none
     open: Vec<(u8, u8)>,
+    home: Vec<usize>, // each bot's home truck
+    truck_w: f64,     // cost of serving another truck (soft dedication)
 }
 
 const UNASSIGNED: f64 = 400.0;
@@ -674,7 +721,8 @@ impl<'a> Regret<'a> {
         for &bid in cands.iter().take(NEAREST) {
             let mut mine: (f64, Option<Vec<Stop>>) = (INF, None);
             for new in self.insertions(bid, unit) {
-                let d = self.objective_delta(bid, &new);
+                let away = if self.home[bid] != unit.0 as usize { self.truck_w } else { 0.0 };
+                let d = self.objective_delta(bid, &new) + away;
                 if d < mine.0 {
                     mine = (d, Some(new));
                 }
@@ -745,7 +793,17 @@ impl<'a> Regret<'a> {
             let r = self.routes[b].clone();
             s += self.route(b, &r).1;
         }
-        j + ARRIVAL_W * s + UNASSIGNED * self.open.len() as f64
+        let mut away = 0.0;
+        for b in 0..self.routes.len() {
+            for st in &self.routes[b] {
+                if let Stop::P { tr, .. } = st {
+                    if *tr as usize != self.home[b] {
+                        away += self.truck_w;
+                    }
+                }
+            }
+        }
+        j + ARRIVAL_W * s + UNASSIGNED * self.open.len() as f64 + away
     }
 
     /// Drop pick stop i; also drop that truck's load stop if nothing else needs it.
@@ -1533,6 +1591,12 @@ impl Brain {
         self.held_pref = commit;
 
         // 2. Regret-insertion assignment (+ LNS), warm-started from last round's routes.
+        // Home trucks: bot id i serves the i-th truck by id, round robin (soft: TRUCK_W).
+        let home: Vec<usize> = {
+            let mut ids: Vec<(i64, usize)> = st.truck_ids.iter().enumerate().map(|(k, &id)| (id, k)).collect();
+            ids.sort();
+            p.ids.iter().map(|&id| ids[id as usize % ids.len()].1).collect()
+        };
         let deadline = t0 + std::time::Duration::from_secs_f64(self.cfg.assign_budget);
         let new_routes = {
             let mut ra = Regret {
@@ -1547,6 +1611,8 @@ impl Brain {
                 routes: vec![vec![]; nb],
                 arrivals: vec![vec![-1.0; nb]; ntr],
                 open: vec![],
+                home: home.clone(),
+                truck_w: self.cfg.truck_w,
             };
             let mut left: Vec<TC> = remaining.iter().map(|c| {
                 let mut x = *c;
@@ -1712,7 +1778,15 @@ impl Brain {
                 }
                 continue;
             }
-            intents[b] = Intent::Go { goals: self.park_goals(pb, self.cfg.central_park), hold: horizon + 2, rank: 4 };
+            let st = self.store.as_ref().unwrap();
+            let goals = if self.cfg.zone_park && !st.zone_goals.is_empty() {
+                // Idle: wait at the end of this bot's own aisle (at least one bot per aisle).
+                let z = &st.zone_goals[b % st.zone_goals.len()];
+                if z.contains(&pb) { vec![pb] } else { z.clone() }
+            } else {
+                self.park_goals(pb, self.cfg.central_park)
+            };
+            intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 4 };
         }
 
         // 4. Prioritized planning: acting bots, then stuck bots, then by role. A bot that cannot
