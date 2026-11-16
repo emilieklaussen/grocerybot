@@ -515,6 +515,24 @@ Movement still uses the prioritized space-time A* router. (`MULTI_SOLO = 3`, `DE
 Simulator and ranked agree on direction (≈ +8 to +11); ranked best Medium 245 → 247.
 Shared-claims variant of the same planner was too slow (> 30 min for 16 games) and was stopped.
 
+### Nightmare home trucks and aisle zones (2026-11-16, user idea) — ❌ not shipped
+
+Rust options (off by default): `GB_TRUCK_W` = penalty (rounds) for giving a robot an item for a truck other
+than its home truck (robot i → truck i mod 6; soft, so a much closer robot can still take it), counted in the
+regret insertion and the LNS objective; `GB_ZONE_PARK=1` = idle robots wait at the ends of their own aisle
+segment (14 segments: 7 aisle columns split by the cross row; robot i → segment i mod 14, so every aisle has
+one). 16 Nightmare seeds vs current Rust (689.1):
+
+| Variant | Result |
+|---|---|
+| Home trucks, penalty 3 | −20.8 ± 13.3 |
+| Home trucks, penalty 8 | −49.0 ± 14.2 |
+| Aisle zones | −7.4 ± 15.6 (no clear effect) |
+| Both (penalty 3) | −37.1 ± 17.6 |
+
+Same lesson as Medium (sharing vs dedication) in reverse: with 20 robots, letting the nearest robot take any
+item beats fixed truck teams. Shown as the "Nightmare zones" tab in the replay viewer.
+
 ### Rust port (2026-11-11)
 
 `rust/src/main.rs` ports the live paths of bot.py (lookahead planner for 1–3 bots; regret insertion + LNS,
