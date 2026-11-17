@@ -530,6 +530,9 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
 - Ranked, one game each (2026-11-17): Hard **274** (new best, was 266) · Expert **287** (new best, was 280) ·
   Nightmare **696** (new best, was 688). Game times 92 s / 94 s / 126 s. Best total now 196 + 247 + 274 + 287 +
   696 = **1700**.
+- Ranked batch (2026-11-17, same bot): Nightmare 670, **726**, **727**, 675 · Expert **307**, 288, 280, **313** ·
+  Hard 263, 257, 270, 258. New bests: Nightmare **727**, Expert **313** (Hard stays 274). Means over all 5 games:
+  Nightmare 699, Expert 295, Hard 264. Best total now 196 + 247 + 274 + 313 + 727 = **1757**.
 - Nightmare more priority-order tries (latency 0.17 s, 16 seeds vs default 40): 80 tries −0.1 ± 13.1, 160 tries
   +8.6 ± 11.7 — saturated.
 - Docking analysis (Rust replay, seed 3): 58 of 66 dockings had the whole order carried at docking, yet the truck
