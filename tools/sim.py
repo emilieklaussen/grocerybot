@@ -259,8 +259,10 @@ def compare(a, b):
 # ---------- running a bot process ----------
 
 
-def play(store, seed, bot_cmd, timeout=2.0):
+def play(store, seed, bot_cmd, timeout=2.0, latency=0.0):
+    """latency: seconds the 'server' spends per round (ranked games are slower than the sim)."""
     eng = Engine(load_layout(store), seed=seed)
+    g0 = time.perf_counter()
     proc = subprocess.Popen(bot_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
     slow = errors = 0
     worst = 0.0
@@ -295,6 +297,8 @@ def play(store, seed, bot_cmd, timeout=2.0):
             else:
                 status = "ok"
                 eng.step(reply["actions"])
+            if latency:
+                time.sleep(latency)
         proc.stdin.write(json.dumps({"type": "game_over", "score": eng.s["score"], "rounds_used": eng.s["round"],
                                      "items_delivered": eng.items_delivered, "orders_completed": eng.s["orders_completed"],
                                      "end_reason": "completed"}) + "\n")
@@ -305,7 +309,8 @@ def play(store, seed, bot_cmd, timeout=2.0):
         except subprocess.TimeoutExpired:
             proc.kill()
     return {"store": store, "seed": seed, "score": eng.s["score"], "orders": eng.s["orders_completed"],
-            "timeouts": slow, "errors": errors, "worst_ms": round(worst * 1000, 1)}
+            "timeouts": slow, "errors": errors, "worst_ms": round(worst * 1000, 1),
+            "game_s": round(time.perf_counter() - g0, 1)}
 
 
 def parse_seeds(text):
@@ -330,6 +335,7 @@ def main():
     r.add_argument("--bot", default=os.path.join(HERE, "..", "bot.py"))
     r.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     r.add_argument("--json", action="store_true", help="print one JSON line per game")
+    r.add_argument("--latency", type=float, default=0.0, help="simulated server seconds per round")
     args = ap.parse_args()
 
     if args.cmd == "validate":
@@ -343,7 +349,7 @@ def main():
     jobs = [(st, sd) for st in stores for sd in seeds]
     results = []
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
-        for res in pool.map(play, [j[0] for j in jobs], [j[1] for j in jobs], [cmd] * len(jobs)):
+        for res in pool.map(play, [j[0] for j in jobs], [j[1] for j in jobs], [cmd] * len(jobs), [2.0] * len(jobs), [args.latency] * len(jobs)):
             results.append(res)
             if args.json:
                 print(json.dumps(res), flush=True)

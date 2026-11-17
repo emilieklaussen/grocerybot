@@ -1025,6 +1025,9 @@ struct Brain {
     rng: Rng,
     solo: Option<Solo>,
     game_t0: Instant,
+    last_t: Option<Instant>, // start of the previous round
+    last_big: bool,
+    big_round_s: f64, // smoothed wall seconds per round (server time included) at the big budget
     // A* scratch (generation-stamped)
     stamp: Vec<u32>,
     epoch: u32,
@@ -1062,6 +1065,9 @@ impl Brain {
             rng: Rng(0x9E3779B97F4A7C15 ^ 7),
             solo: None,
             game_t0: Instant::now(),
+            last_t: None,
+            last_big: false,
+            big_round_s: 0.0,
             stamp: vec![],
             epoch: 0,
             gbest: vec![],
@@ -1476,16 +1482,27 @@ impl Brain {
         if need_reset {
             self.reset(state);
             self.game_t0 = t0;
+            self.last_t = None;
+            self.big_round_s = 0.0;
         }
         let p = self.parse(state);
         let nb = p.pos.len();
         // Spend more planning time only while the whole game stays well inside its limit.
         let base = Cfg::new(nb);
-        let done = p.round as f64;
+        // Wall time per round includes the server's own time, which is larger in ranked games
+        // than in the simulator. Keep the big budget whenever the projected game time, at the
+        // measured big-budget pace, still fits 85% of the limit.
         let used = (t0 - self.game_t0).as_secs_f64();
+        if let Some(lt) = self.last_t {
+            if self.last_big {
+                let dt = (t0 - lt).as_secs_f64();
+                self.big_round_s = if self.big_round_s == 0.0 { dt } else { 0.9 * self.big_round_s + 0.1 * dt };
+            }
+        }
         let rounds_left = ((p.max_rounds - p.round).max(1)) as f64;
-        let allowed = (0.8 * base.game_limit - used) / rounds_left;
-        let big = base.big_budget > 1.0 && (done < 10.0 || allowed > 1.3 * used / done);
+        let big = base.big_budget > 1.0 && used + rounds_left * self.big_round_s <= tune_f("TIME_FRAC", 0.85) * base.game_limit;
+        self.last_t = Some(t0);
+        self.last_big = big;
         let f = if big { base.big_budget } else { 1.0 };
         self.cfg.assign_budget = base.assign_budget * f;
         self.cfg.pp_budget = base.pp_budget * f;
