@@ -553,6 +553,7 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
 - ✅ Medium on the Rust fleet planner (regret insertion + priority orders, `MULTI_SOLO` 0, `PP_MIN_BOTS` 3) vs
   Python dedicated trucks: **+9.8 ± 4.5** (seeds 501–532) and **+8.7 ± 5.9** (601–632), latency 0.12, game
   ≤ 78 s of 120. Shipped: launcher runs Rust for 2+ bots; Easy stays on bot.py (Rust solo −3.0 ± 2.4).
+  Ranked Medium (4 games): 245, 234, 217, 245 — mean 235 (earlier ranked mean ≈ 230), no new best (247).
 - ❌ `LOAD_W` (extra cost per separate delivery, to gather an order on fewer carriers): Nightmare 2 → −0.9 ± 15.1,
   5 → −4.6 ± 11.8, 10 → −5.1 ± 12.6 (16 seeds); Expert 5 → −1.7 ± 5.6 (32). No gain.
 
