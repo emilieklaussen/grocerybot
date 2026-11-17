@@ -530,6 +530,15 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
 - Ranked, one game each (2026-11-17): Hard **274** (new best, was 266) · Expert **287** (new best, was 280) ·
   Nightmare **696** (new best, was 688). Game times 92 s / 94 s / 126 s. Best total now 196 + 247 + 274 + 287 +
   696 = **1700**.
+- Nightmare more priority-order tries (latency 0.17 s, 16 seeds vs default 40): 80 tries −0.1 ± 13.1, 160 tries
+  +8.6 ± 11.7 — saturated.
+- Docking analysis (Rust replay, seed 3): 58 of 66 dockings had the whole order carried at docking, yet the truck
+  stayed docked 19.3 rounds; carriers were 7.4 steps from the bay on average (quartiles 1 / 5 / 12), traffic
+  delay only ~2.5. Items spread over ~3.4 carriers per order.
+- Near-bay staging (`STAGE_NEAR`, tops of 2-wide aisles): −10.1 ± 17.0; margin 20: −5.4 ± 16.3; margin 8:
+  −11.4 ± 12.2; near + margin 20: +1.7 ± 13.6. ❌ No gain.
+- ⏳ `LOAD_W`: extra cost per separate delivery in the regret objective, so an order's items gather on fewer
+  carriers (the objective is flat while a truck is away, so it never preferred consolidation).
 
 ### Nightmare home trucks and aisle zones (2026-11-16, user idea) — ❌ not shipped
 

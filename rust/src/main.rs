@@ -47,6 +47,7 @@ struct Cfg {
     truck_w: f64,
     zone_park: bool,
     stage_near: bool,
+    load_w: f64,
 }
 
 impl Cfg {
@@ -71,6 +72,7 @@ impl Cfg {
             truck_w: tune_f("TRUCK_W", 0.0),
             zone_park: tune_i("ZONE_PARK", 0) != 0,
             stage_near: tune_i("STAGE_NEAR", 0) != 0,
+            load_w: tune_f("LOAD_W", 0.0),
         }
     }
 }
@@ -533,6 +535,7 @@ struct Regret<'a> {
     arrivals: Vec<Vec<f64>>, // [truck][bot], -1 = none
     open: Vec<(u8, u8)>,
     home: Vec<usize>, // each bot's home truck
+    load_w: f64,
     truck_w: f64,     // cost of serving another truck (soft dedication)
 }
 
@@ -585,7 +588,9 @@ impl<'a> Regret<'a> {
                     load -= aboard[tr];
                     aboard[tr] = 0;
                     arr[tr] = t;
-                    total += t;
+                    // Each separate delivery costs LOAD_W extra (scaled into ARRIVAL_W units), so an
+                    // order's items gather on fewer carriers that can all stand on the bay at docking.
+                    total += t + self.load_w / ARRIVAL_W;
                 }
             }
         }
@@ -1643,6 +1648,7 @@ impl Brain {
                 arrivals: vec![vec![-1.0; nb]; ntr],
                 open: vec![],
                 home: home.clone(),
+                load_w: self.cfg.load_w,
                 truck_w: self.cfg.truck_w,
             };
             let mut left: Vec<TC> = remaining.iter().map(|c| {
