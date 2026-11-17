@@ -561,6 +561,14 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
 - ❌ Expert weight sweep (32 seeds, latency 0.12, vs 286.7): `ARRIVAL_W` 0.03 −6.1 ± 5.1, 0.3 +2.8 ± 5.4;
   `NEAREST` 10 +0.9 ± 5.4; `ROW_TAX` 0.25 −2.6 ± 4.4, 1.0 −4.2 ± 5.4; `CLOSE_W` 0 +1.8 ± 4.8, 3 +0.2 ± 4.4.
   Defaults sit at a flat optimum.
+  Fresh seeds 601–632: `ARRIVAL_W` 0.3 +1.6 ± 6.0 — not shipped.
+- Medium time use (Rust, 4 seeds): 75% of bot-rounds are moves, 13% picks, 7% loads (1.8 items per load),
+  5% waits. Trucks are docked 64% of the time; in about half of those docked rounds every missing item is
+  already in some bot's hands. #1 on Medium scores 348 (~38 orders) vs our 247 (~27).
+- ❌ `DEFER` (an extra pickup may not delay the bot's deliveries to other trucks by more than N rounds):
+  Medium N=2 −3.9 ± 5.0, N=5 +5.2 ± 5.0, N=10 −0.4 ± 5.0; N=5 on fresh seeds +2.0 ± 4.2. Not shipped.
+  (A first version that left any unit costing more than N unassigned scored 0: the first item of every
+  order already costs its full arrival time.)
 - ❌ `LOAD_W` (extra cost per separate delivery, to gather an order on fewer carriers): Nightmare 2 → −0.9 ± 15.1,
   5 → −4.6 ± 11.8, 10 → −5.1 ± 12.6 (16 seeds); Expert 5 → −1.7 ± 5.6 (32). No gain.
 
