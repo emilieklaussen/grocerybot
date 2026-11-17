@@ -569,6 +569,18 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   Medium N=2 −3.9 ± 5.0, N=5 +5.2 ± 5.0, N=10 −0.4 ± 5.0; N=5 on fresh seeds +2.0 ± 4.2. Not shipped.
   (A first version that left any unit costing more than N unassigned scored 0: the first item of every
   order already costs its full arrival time.)
+- ❌ Shared lookahead planner for Medium (`GB_SHARED=3`): every bot runs the exact 5-stop points-per-round
+  search over all trucks' remaining needs, bots claim what their whole sequence delivers, all 6 bot orders
+  tried, best summed rate wins; bots on a docked truck's load cell load first. **−10.6 ± 4.9** (32 seeds);
+  order bonus 10 / 20 instead of 5: −18.4 / −21.0 (8 seeds). Rate maximisation grabs the easy top-shelf
+  items and leaves the deep ones, which still have to be fetched before the order completes.
+- ❌ Medium `ARRIVAL_W` (weight on every unit's arrival, i.e. travel): 0.5 +4.8 ± 4.7, 1.0 +2.7 ± 4.2,
+  2.0 +3.5 ± 3.9; fresh seeds 601–632: 0.5 +1.3 ± 4.6, 1.0 −1.8 ± 5.2. Not shipped.
+- Medium efficiency (fleet planner, 2 seeds): 73 of 96 trips carry 3 items; route BFS length ≈ 5.35 moves
+  per item, real paths 19% longer (traffic and waiting for arriving trucks). Ideal for three random
+  demanded items with best cells and order: 18.8 rounds per trip = 6.3 rounds per item; we take ~8.1.
+  #1's 348 needs ~5.8 rounds per item, so they must choose items that cluster better than random and
+  lose little to traffic. Our routes are near the random-trip optimum; the gap is selection + traffic.
 - ❌ `LOAD_W` (extra cost per separate delivery, to gather an order on fewer carriers): Nightmare 2 → −0.9 ± 15.1,
   5 → −4.6 ± 11.8, 10 → −5.1 ± 12.6 (16 seeds); Expert 5 → −1.7 ± 5.6 (32). No gain.
 
