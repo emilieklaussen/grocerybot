@@ -540,6 +540,15 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   delay only ~2.5. Items spread over ~3.4 carriers per order.
 - Near-bay staging (`STAGE_NEAR`, tops of 2-wide aisles): −10.1 ± 17.0; margin 20: −5.4 ± 16.3; margin 8:
   −11.4 ± 12.2; near + margin 20: +1.7 ± 13.6. ❌ No gain.
+- Expert tuning (latency 0.12): assign 0.05 −1.6 ± 4.9 (game 51 s vs 78 s), 32 tries +5.8 ± 4.8, horizon 24
+  +2.8 ± 5.1; on fresh seeds 601–632: 32 tries +0.6 ± 5.4, assign 0.05 + 32 tries +1.4 ± 6.3, + 64 tries
+  +5.6 ± 7.1. Hard 32 tries +1.2 ± 4.9. ❌ Search depth is saturated everywhere.
+- Carrier timing (Nightmare replay): 98% of loaded items were picked before docking (median 16 rounds before),
+  yet docked time averaged 17.5 rounds even when every item was pre-picked. Ten rounds before docking the
+  carriers were 11.8 steps from the bay and only 4.4 closer at docking: they were doing other picks, because
+  the route model treats any detour that ends before the truck is back as free, and it times travel by BFS
+  distance while real paths slip ~50%. ⏳ Testing `TRAVEL` (scale on route travel) and `READY_PAD`
+  (aim to arrive N rounds early) in the Rust route model.
 - ❌ `LOAD_W` (extra cost per separate delivery, to gather an order on fewer carriers): Nightmare 2 → −0.9 ± 15.1,
   5 → −4.6 ± 11.8, 10 → −5.1 ± 12.6 (16 seeds); Expert 5 → −1.7 ± 5.6 (32). No gain.
 

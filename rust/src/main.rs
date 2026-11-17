@@ -48,6 +48,8 @@ struct Cfg {
     zone_park: bool,
     stage_near: bool,
     load_w: f64,
+    travel: f64,
+    ready_pad: f64,
 }
 
 impl Cfg {
@@ -73,6 +75,8 @@ impl Cfg {
             zone_park: tune_i("ZONE_PARK", 0) != 0,
             stage_near: tune_i("STAGE_NEAR", 0) != 0,
             load_w: tune_f("LOAD_W", 0.0),
+            travel: tune_f("TRAVEL", 1.0),
+            ready_pad: tune_f("READY_PAD", 0.0),
         }
     }
 }
@@ -537,6 +541,8 @@ struct Regret<'a> {
     home: Vec<usize>, // each bot's home truck
     load_w: f64,
     truck_w: f64,     // cost of serving another truck (soft dedication)
+    travel: f64,
+    ready_pad: f64,
 }
 
 const UNASSIGNED: f64 = 400.0;
@@ -567,7 +573,7 @@ impl<'a> Regret<'a> {
         for s in stops {
             match *s {
                 Stop::P { tr, cell, .. } => {
-                    t += st.d(cur, cell) + 1.0;
+                    t += st.d(cur, cell) * self.travel + 1.0;
                     cur = cell;
                     load += 1;
                     aboard[tr as usize] += 1;
@@ -583,7 +589,9 @@ impl<'a> Regret<'a> {
                         ok = false;
                         break;
                     };
-                    t = f64::max(t + dd, self.ready[tr]) + 1.0;
+                    // TRAVEL: real paths run slower than BFS distance (traffic); READY_PAD: aim to be
+                    // at the bay a few rounds before the truck is back.
+                    t = f64::max(t + dd * self.travel, self.ready[tr] - self.ready_pad) + 1.0;
                     cur = lc;
                     load -= aboard[tr];
                     aboard[tr] = 0;
@@ -1649,6 +1657,8 @@ impl Brain {
                 open: vec![],
                 home: home.clone(),
                 load_w: self.cfg.load_w,
+                travel: self.cfg.travel,
+                ready_pad: self.cfg.ready_pad,
                 truck_w: self.cfg.truck_w,
             };
             let mut left: Vec<TC> = remaining.iter().map(|c| {
