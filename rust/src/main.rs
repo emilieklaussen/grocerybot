@@ -50,6 +50,7 @@ struct Cfg {
     load_w: f64,
     travel: f64,
     ready_pad: f64,
+    urgent_k: f64,
 }
 
 impl Cfg {
@@ -77,6 +78,7 @@ impl Cfg {
             load_w: tune_f("LOAD_W", 0.0),
             travel: tune_f("TRAVEL", 1.0),
             ready_pad: tune_f("READY_PAD", 0.0),
+            urgent_k: tune_f("URGENT_K", -1.0),
         }
     }
 }
@@ -543,6 +545,7 @@ struct Regret<'a> {
     truck_w: f64,     // cost of serving another truck (soft dedication)
     travel: f64,
     ready_pad: f64,
+    urgent: Vec<Option<usize>>, // truck a bot must deliver to before any new pickup
 }
 
 const UNASSIGNED: f64 = 400.0;
@@ -629,6 +632,11 @@ impl<'a> Regret<'a> {
         };
         let mut best = (INF, vec![]);
         for o in orders {
+            if let Some(u) = self.urgent[bid] {
+                if o[0] != u && o.contains(&u) {
+                    continue;
+                }
+            }
             let stops: Vec<Stop> = o.iter().map(|&t| Stop::L { tr: t as u8 }).collect();
             let total = self.route(bid, &stops).1;
             if total < best.0 {
@@ -690,7 +698,11 @@ impl<'a> Regret<'a> {
         let n = stops.len();
         let last_load: i64 = stops.iter().enumerate().filter(|(_, s)| **s == Stop::L { tr }).map(|(i, _)| i as i64).max().unwrap_or(-1);
         let mut out = Vec::new();
-        for q1 in 0..=n {
+        let min_q1 = match self.urgent[bid] {
+            Some(u) => stops.iter().position(|s| *s == Stop::L { tr: u as u8 }).map(|i| i + 1).unwrap_or(0),
+            None => 0,
+        };
+        for q1 in min_q1..=n {
             let prev = self.stop_cell(bid, stops, q1);
             if (q1 as i64) <= last_load {
                 let nxt = self.stop_pos(&stops[q1]);
@@ -1641,6 +1653,16 @@ impl Brain {
             ids.sort();
             p.ids.iter().map(|&id| ids[id as usize % ids.len()].1).collect()
         };
+        // Urgent carriers: holding items for a truck that is docked or due within URGENT_K rounds
+        // of the bot's walk to it. They deliver first; no new pickups are planned before that load.
+        let urgent: Vec<Option<usize>> = (0..nb).map(|b| {
+            if self.cfg.urgent_k < 0.0 {
+                return None;
+            }
+            (0..ntr).filter(|&t| held[b][t] > 0).map(|t| (p.ready[t] - st.d_load(p.pos[b], t).0, t))
+                .filter(|x| x.0 <= self.cfg.urgent_k)
+                .min_by(|a, b2| a.0.partial_cmp(&b2.0).unwrap()).map(|x| x.1)
+        }).collect();
         let deadline = t0 + std::time::Duration::from_secs_f64(self.cfg.assign_budget);
         let new_routes = {
             let mut ra = Regret {
@@ -1659,6 +1681,7 @@ impl Brain {
                 load_w: self.cfg.load_w,
                 travel: self.cfg.travel,
                 ready_pad: self.cfg.ready_pad,
+                urgent: urgent.clone(),
                 truck_w: self.cfg.truck_w,
             };
             let mut left: Vec<TC> = remaining.iter().map(|c| {
@@ -1698,6 +1721,12 @@ impl Brain {
                     let i = kept.iter().position(|k| *k == s).unwrap();
                     if !kept[i..].contains(&Stop::L { tr }) {
                         kept.push(Stop::L { tr });
+                    }
+                }
+                if let Some(u) = urgent[b] {
+                    if let Some(i) = kept.iter().position(|s| *s == Stop::L { tr: u as u8 }) {
+                        let l = kept.remove(i);
+                        kept.insert(0, l);
                     }
                 }
                 let mut stops = kept.clone();
@@ -1781,7 +1810,7 @@ impl Brain {
             }
             let first_load = match self.routes[b].first() {
                 Some(Stop::L { tr }) if held[b][*tr as usize] > 0 => Some(*tr as usize),
-                _ => None,
+                _ => urgent[b],
             };
             if !self.plans[b].is_empty() && first_load.is_none() {
                 let (item0, ty, _tr) = self.plans[b][0];
