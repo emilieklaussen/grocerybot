@@ -46,6 +46,7 @@ struct Cfg {
     big_budget: f64,
     truck_w: f64,
     zone_park: bool,
+    stage_near: bool,
 }
 
 impl Cfg {
@@ -69,6 +70,7 @@ impl Cfg {
             big_budget: tune_f("BIG_BUDGET", if bot_count >= 20 { 2.5 } else { 1.0 }),
             truck_w: tune_f("TRUCK_W", 0.0),
             zone_park: tune_i("ZONE_PARK", 0) != 0,
+            stage_near: tune_i("STAGE_NEAR", 0) != 0,
         }
     }
 }
@@ -301,10 +303,22 @@ impl Store {
         for &c in &parking {
             st.parking_mask[c as usize] = true;
         }
-        // Staging: the parking cells closest to each truck's load cells.
+        // Staging: the parking cells closest to each truck's load cells. With STAGE_NEAR, any cell
+        // off the bay row that is not in a 1-wide aisle (e.g. the top of a 2-wide aisle), so
+        // carriers wait a few steps from the bay instead of at the cross row.
+        let narrow = |c: usize| {
+            let x = c as i32 % w;
+            let open = |xx: i32| xx >= 0 && xx < w && st.walk[(c as i32 - x + xx) as usize];
+            !open(x - 1) && !open(x + 1)
+        };
+        let stage_pool: Vec<u16> = if cfg.stage_near {
+            walk_cells.iter().copied().filter(|&c| !st.load_row[c as usize] && !narrow(c as usize) && Some(c) != st.spawn).collect()
+        } else {
+            parking.clone()
+        };
         for k in 0..st.load_cells.len() {
             let d = st.bfs(&st.load_cells[k].clone());
-            let mut ranked: Vec<u16> = parking.iter().copied().filter(|&c| d[c as usize] != UNREACH).collect();
+            let mut ranked: Vec<u16> = stage_pool.iter().copied().filter(|&c| d[c as usize] != UNREACH).collect();
             ranked.sort_by_key(|&c| (d[c as usize], c as i32 % w, c as i32 / w));
             ranked.truncate(cfg.stage_cells);
             ranked.sort();
