@@ -58,9 +58,9 @@ impl Cfg {
             stage_cells: tune_i("STAGE_CELLS", 12) as usize,
             row_tax: tune_f("ROW_TAX", 0.5),
             round_budget: tune_f("ROUND_BUDGET", 0.9),
-            assign_budget: tune_f("ASSIGN_BUDGET", 0.15),
+            assign_budget: tune_f("ASSIGN_BUDGET", if bot_count >= 20 { 0.03 } else { 0.15 }), // Rust LNS converges fast on Nightmare
             pp_tries: tune_i("PP_TRIES", 16) as usize, // Rust affords 4x the Python tries (+12 on Nightmare)
-            pp_min_bots: tune_i("PP_MIN_BOTS", 20) as usize,
+            pp_min_bots: tune_i("PP_MIN_BOTS", 5) as usize, // Hard +9.8, Expert +11.8 (Rust, 32 seeds)
             pp_budget: tune_f("PP_BUDGET", 0.35),
             multi_solo: tune_i("MULTI_SOLO", 3) as usize,
             close_w: tune_f("CLOSE_W", if bot_count >= 10 { 1.0 } else { 0.0 }),
