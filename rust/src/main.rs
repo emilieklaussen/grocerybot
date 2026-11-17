@@ -548,7 +548,7 @@ struct Regret<'a> {
     urgent: Vec<Option<usize>>, // truck a bot must deliver to before any new pickup
 }
 
-const UNASSIGNED: f64 = 400.0;
+static UNASSIGNED: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("UNASSIGNED", 400.0));
 static ARRIVAL_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("ARRIVAL_W", 0.1));
 static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
 
@@ -800,6 +800,9 @@ impl<'a> Regret<'a> {
             for (k, &u) in units.iter().enumerate() {
                 let (best, second) = self.best_insertions(u);
                 let Some(bid) = best.1 else { continue };
+                if best.0 > *UNASSIGNED {
+                    continue; // cheaper to leave this unit for a later trip
+                }
                 let regret = if second.1.is_some() { second.0 - best.0 } else { 1e6 };
                 let better = match &pick {
                     None => true,
@@ -842,7 +845,7 @@ impl<'a> Regret<'a> {
                 }
             }
         }
-        j + *ARRIVAL_W * s + UNASSIGNED * self.open.len() as f64 + away
+        j + *ARRIVAL_W * s + *UNASSIGNED * self.open.len() as f64 + away
     }
 
     /// Drop pick stop i; also drop that truck's load stop if nothing else needs it.
