@@ -550,6 +550,7 @@ struct Regret<'a> {
 
 static UNASSIGNED: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("UNASSIGNED", 400.0));
 static ARRIVAL_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("ARRIVAL_W", 0.1));
+static DEFER: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("DEFER", 1e9));
 static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
 
 impl<'a> Regret<'a> {
@@ -761,7 +762,19 @@ impl<'a> Regret<'a> {
             let mut mine: (f64, Option<Vec<Stop>>) = (INF, None);
             for new in self.insertions(bid, unit) {
                 let away = if self.home[bid] != unit.0 as usize { self.truck_w } else { 0.0 };
-                let d = self.objective_delta(bid, &new) + away;
+                let mut d = self.objective_delta(bid, &new) + away;
+                if *DEFER < 1e8 && d < INF {
+                    // DEFER: don't let an extra pickup delay this bot's deliveries to other trucks
+                    // by more than DEFER rounds; the unit waits for a later trip instead.
+                    let old_stops = self.routes[bid].clone();
+                    let old = self.route(bid, &old_stops);
+                    let nw = self.route(bid, &new);
+                    for tr in 0..MAXTR {
+                        if tr != unit.0 as usize && old.0[tr] >= 0.0 && nw.0[tr] - old.0[tr] > *DEFER {
+                            d = INF;
+                        }
+                    }
+                }
                 if d < mine.0 {
                     mine = (d, Some(new));
                 }
@@ -800,9 +813,6 @@ impl<'a> Regret<'a> {
             for (k, &u) in units.iter().enumerate() {
                 let (best, second) = self.best_insertions(u);
                 let Some(bid) = best.1 else { continue };
-                if best.0 > *UNASSIGNED {
-                    continue; // cheaper to leave this unit for a later trip
-                }
                 let regret = if second.1.is_some() { second.0 - best.0 } else { 1e6 };
                 let better = match &pick {
                     None => true,
