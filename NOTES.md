@@ -547,8 +547,9 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   yet docked time averaged 17.5 rounds even when every item was pre-picked. Ten rounds before docking the
   carriers were 11.8 steps from the bay and only 4.4 closer at docking: they were doing other picks, because
   the route model treats any detour that ends before the truck is back as free, and it times travel by BFS
-  distance while real paths slip ~50%. ⏳ Testing `TRAVEL` (scale on route travel) and `READY_PAD`
-  (aim to arrive N rounds early) in the Rust route model.
+  distance while real paths slip ~50%. ❌ `TRAVEL` (scale on route travel): Nightmare 1.3 +1.5 ± 14.0,
+  1.6 −1.1 ± 10.7; Expert 1.3 −2.3 ± 5.4. `READY_PAD` (aim N rounds early): Nightmare 4 −13.5 ± 10.8,
+  8 −5.4 ± 14.3; Expert 6 −1.7 ± 5.1. Same verdict as the older Python tries.
 - ❌ `LOAD_W` (extra cost per separate delivery, to gather an order on fewer carriers): Nightmare 2 → −0.9 ± 15.1,
   5 → −4.6 ± 11.8, 10 → −5.1 ± 12.6 (16 seeds); Expert 5 → −1.7 ± 5.6 (32). No gain.
 
