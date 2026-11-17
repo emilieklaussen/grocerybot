@@ -550,6 +550,9 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   distance while real paths slip ~50%. ❌ `TRAVEL` (scale on route travel): Nightmare 1.3 +1.5 ± 14.0,
   1.6 −1.1 ± 10.7; Expert 1.3 −2.3 ± 5.4. `READY_PAD` (aim N rounds early): Nightmare 4 −13.5 ± 10.8,
   8 −5.4 ± 14.3; Expert 6 −1.7 ± 5.1. Same verdict as the older Python tries.
+- ✅ Medium on the Rust fleet planner (regret insertion + priority orders, `MULTI_SOLO` 0, `PP_MIN_BOTS` 3) vs
+  Python dedicated trucks: **+9.8 ± 4.5** (seeds 501–532) and **+8.7 ± 5.9** (601–632), latency 0.12, game
+  ≤ 78 s of 120. Shipped: launcher runs Rust for 2+ bots; Easy stays on bot.py (Rust solo −3.0 ± 2.4).
 - ❌ `LOAD_W` (extra cost per separate delivery, to gather an order on fewer carriers): Nightmare 2 → −0.9 ± 15.1,
   5 → −4.6 ± 11.8, 10 → −5.1 ± 12.6 (16 seeds); Expert 5 → −1.7 ± 5.6 (32). No gain.
 

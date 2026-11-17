@@ -64,9 +64,9 @@ impl Cfg {
             round_budget: tune_f("ROUND_BUDGET", 0.9),
             assign_budget: tune_f("ASSIGN_BUDGET", if bot_count >= 20 { 0.03 } else { 0.15 }), // Rust LNS converges fast on Nightmare
             pp_tries: tune_i("PP_TRIES", 16) as usize, // Rust affords 4x the Python tries (+12 on Nightmare)
-            pp_min_bots: tune_i("PP_MIN_BOTS", 5) as usize, // Hard +9.8, Expert +11.8 (Rust, 32 seeds)
+            pp_min_bots: tune_i("PP_MIN_BOTS", 3) as usize, // Medium/Hard/Expert gains (Rust, 32 seeds)
             pp_budget: tune_f("PP_BUDGET", 0.35),
-            multi_solo: tune_i("MULTI_SOLO", 3) as usize,
+            multi_solo: tune_i("MULTI_SOLO", 0) as usize, // Medium: fleet planner + priority orders beat dedicated trucks (+9.8, +8.7)
             close_w: tune_f("CLOSE_W", if bot_count >= 10 { 1.0 } else { 0.0 }),
             central_park: tune_i("CENTRAL_PARK", if bot_count >= 10 { 1 } else { 0 }) != 0,
             game_limit: if bot_count >= 20 { 300.0 } else { 120.0 },

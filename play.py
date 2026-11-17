@@ -1,7 +1,7 @@
 """Launcher: picks the bot per store from the first game_state.
 
-Hard, Expert and Nightmare (5+ bots) run the Rust port with randomized priority orders
-(+10 / +12 / +12 in the simulator); Easy and Medium run bot.py (see NOTES.md).
+Medium, Hard, Expert and Nightmare (2+ bots) run the Rust port with randomized priority orders
+(+9 / +10 / +12 / +12 in the simulator); Easy (one bot) runs bot.py (see NOTES.md).
 Answers hello itself, then relays the protocol to the chosen child process.
 """
 
@@ -13,7 +13,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUST = os.path.join(HERE, "rust", "target", "release", "grocerybot")
 PYTHON = [sys.executable, "-u", os.path.join(HERE, "bot.py")]
-RUST_MIN_BOTS = 5
+RUST_MIN_BOTS = 2
 
 
 def main() -> None:
