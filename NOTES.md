@@ -558,6 +558,9 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   version Nightmare −210…−236, Expert −121…−130 (a carrier delivered after every single pick); away-only
   version Nightmare K=3 −117 ± 15, K=8 −143 ± 16, Expert K=5 −52 ± 6. Carriers doing other pickups while a
   truck waits is the better trade; idle robots cost more than a few rounds of docked time.
+- ❌ Expert weight sweep (32 seeds, latency 0.12, vs 286.7): `ARRIVAL_W` 0.03 −6.1 ± 5.1, 0.3 +2.8 ± 5.4;
+  `NEAREST` 10 +0.9 ± 5.4; `ROW_TAX` 0.25 −2.6 ± 4.4, 1.0 −4.2 ± 5.4; `CLOSE_W` 0 +1.8 ± 4.8, 3 +0.2 ± 4.4.
+  Defaults sit at a flat optimum.
 - ❌ `LOAD_W` (extra cost per separate delivery, to gather an order on fewer carriers): Nightmare 2 → −0.9 ± 15.1,
   5 → −4.6 ± 11.8, 10 → −5.1 ± 12.6 (16 seeds); Expert 5 → −1.7 ± 5.6 (32). No gain.
 
