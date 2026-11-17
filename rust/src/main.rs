@@ -549,8 +549,8 @@ struct Regret<'a> {
 }
 
 const UNASSIGNED: f64 = 400.0;
-const ARRIVAL_W: f64 = 0.1;
-const NEAREST: usize = 6;
+static ARRIVAL_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("ARRIVAL_W", 0.1));
+static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
 
 impl<'a> Regret<'a> {
     fn stop_pos(&self, s: &Stop) -> u16 {
@@ -601,7 +601,7 @@ impl<'a> Regret<'a> {
                     arr[tr] = t;
                     // Each separate delivery costs LOAD_W extra (scaled into ARRIVAL_W units), so an
                     // order's items gather on fewer carriers that can all stand on the bay at docking.
-                    total += t + self.load_w / ARRIVAL_W;
+                    total += t + self.load_w / *ARRIVAL_W;
                 }
             }
         }
@@ -675,7 +675,7 @@ impl<'a> Regret<'a> {
         if new.1 == INF {
             return INF;
         }
-        let mut delta = ARRIVAL_W * (new.1 - old.1);
+        let mut delta = *ARRIVAL_W * (new.1 - old.1);
         for tr in 0..self.arrivals.len() {
             let (o, nw) = (old.0[tr], new.0[tr]);
             if o < 0.0 && nw < 0.0 {
@@ -757,7 +757,7 @@ impl<'a> Regret<'a> {
         });
         let mut best: (f64, Option<usize>, Vec<Stop>) = (INF, None, vec![]);
         let mut second: (f64, Option<usize>) = (INF, None);
-        for &bid in cands.iter().take(NEAREST) {
+        for &bid in cands.iter().take(*NEAREST) {
             let mut mine: (f64, Option<Vec<Stop>>) = (INF, None);
             for new in self.insertions(bid, unit) {
                 let away = if self.home[bid] != unit.0 as usize { self.truck_w } else { 0.0 };
@@ -842,7 +842,7 @@ impl<'a> Regret<'a> {
                 }
             }
         }
-        j + ARRIVAL_W * s + UNASSIGNED * self.open.len() as f64 + away
+        j + *ARRIVAL_W * s + UNASSIGNED * self.open.len() as f64 + away
     }
 
     /// Drop pick stop i; also drop that truck's load stop if nothing else needs it.
