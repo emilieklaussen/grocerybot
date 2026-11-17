@@ -515,6 +515,19 @@ Movement still uses the prioritized space-time A* router. (`MULTI_SOLO = 3`, `DE
 Simulator and ranked agree on direction (≈ +8 to +11); ranked best Medium 245 → 247.
 Shared-claims variant of the same planner was too slow (> 30 min for 16 games) and was stopped.
 
+### Rust everywhere from Hard up (2026-11-17)
+
+- Diagnosis: ranked Nightmare ran ~25 below the simulator. Ranked rounds take ~0.44 s wall (server time
+  included) vs ~0.32 s in the sim, and the old guard (`allowed > 1.3 × average`) then switched the big budget
+  off for much of the game. New Rust guard: keep the big budget while `used + rounds_left × big-pace ≤ 85%`
+  of the limit. `tools/sim.py run --latency S` now simulates server time; results carry `game_s`.
+- Rust Nightmare assign (LNS) budget 0.03 s (×2.5): +7.4 ± 14.2 vs 0.15 (16 seeds) — no loss, far cheaper.
+- Randomized priority orders on Hard/Expert (Rust, `PP_MIN_BOTS` 20 → 5): Hard **+9.8 ± 4.6**, Expert
+  **+11.8 ± 5.5** (32 seeds vs Rust without).
+- Launcher now runs Rust for 5+ bots. With 0.12 s simulated server latency vs Python: Hard **+16.4 ± 6.0**,
+  Expert **+9.1 ± 5.9** (32 seeds), Nightmare **+13.8 ± 10.7** (16). Game time: Hard 73 s / Expert 75 s of
+  120, Nightmare 101 s of 300 — room left for more search on Nightmare.
+
 ### Nightmare home trucks and aisle zones (2026-11-16, user idea) — ❌ not shipped
 
 Rust options (off by default): `GB_TRUCK_W` = penalty (rounds) for giving a robot an item for a truck other
