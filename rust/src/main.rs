@@ -1659,7 +1659,8 @@ impl Brain {
             if self.cfg.urgent_k < 0.0 {
                 return None;
             }
-            (0..ntr).filter(|&t| held[b][t] > 0).map(|t| (p.ready[t] - st.d_load(p.pos[b], t).0, t))
+            // Only trucks still away: for docked ones the route model already charges every detour.
+            (0..ntr).filter(|&t| held[b][t] > 0 && p.ready[t] > 0.0).map(|t| (p.ready[t] - st.d_load(p.pos[b], t).0, t))
                 .filter(|x| x.0 <= self.cfg.urgent_k)
                 .min_by(|a, b2| a.0.partial_cmp(&b2.0).unwrap()).map(|x| x.1)
         }).collect();
