@@ -1015,6 +1015,100 @@ impl Solo {
     }
 }
 
+/// Best stop sequence for one bot over all trucks' remaining needs (shared planner).
+/// Returns (points per round, stops with the counts each load delivers).
+struct SeqBest {
+    rate: f64,
+    path: Vec<(SStop, TC)>,
+}
+
+impl Solo {
+    fn plan_seq(&self, st: &Store, pos: u16, inv: &TC, need: &[(usize, TC)], ready: &[f64], depth: u32) -> SeqBest {
+        let mut best = SeqBest { rate: -1.0, path: vec![] };
+        let mut need_v: Vec<TC> = need.iter().map(|x| x.1).collect();
+        let trucks: Vec<usize> = need.iter().map(|x| x.0).collect();
+        let mut inv = *inv;
+        let mut path = Vec::with_capacity(depth as usize);
+        self.rec_seq(st, &trucks, ready, pos, 0.0, &mut inv, &mut need_v, 0.0, depth, &mut path, &mut best);
+        best
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rec_seq(&self, st: &Store, trucks: &[usize], ready: &[f64], cur: u16, t: f64, inv: &mut TC, need: &mut Vec<TC>, points: f64,
+               depth: u32, path: &mut Vec<(SStop, TC)>, best: &mut SeqBest) {
+        if t > 0.0 && points > 0.0 {
+            let rate = points / t;
+            if rate > best.rate {
+                best.rate = rate;
+                best.path = path.clone();
+            }
+        }
+        if depth == 0 {
+            return;
+        }
+        for k in 0..trucks.len() {
+            let tr = trucks[k];
+            let mut hit = [0i16; NT];
+            let mut n = 0;
+            for ty in 0..NT {
+                hit[ty] = inv[ty].min(need[k][ty]).max(0);
+                n += hit[ty];
+            }
+            if n == 0 {
+                continue;
+            }
+            let (dd, lc) = st.d_load(cur, tr);
+            let Some(lc) = lc else { continue };
+            let arrive = f64::max(t + dd, ready[tr]) + 1.0;
+            let saved_need = need[k];
+            let saved_inv = *inv;
+            let mut left = 0;
+            for ty in 0..NT {
+                need[k][ty] -= hit[ty];
+                inv[ty] -= hit[ty];
+                left += need[k][ty].max(0);
+            }
+            let gain = n as f64 + if left == 0 { *SHARED_BONUS } else { 0.0 };
+            path.push((SStop::L { tr, cell: lc }, hit));
+            self.rec_seq(st, trucks, ready, lc, arrive, inv, need, points + gain, depth - 1, path, best);
+            path.pop();
+            need[k] = saved_need;
+            *inv = saved_inv;
+        }
+        let inv_len: i16 = inv.iter().sum();
+        if (inv_len as i32) < CAPACITY {
+            let row = &st.dist[cur as usize * st.n..(cur as usize + 1) * st.n];
+            for ty in 0..NT {
+                let mut w = 0;
+                for nd in need.iter() {
+                    w += nd[ty].max(0);
+                }
+                if w - inv[ty] <= 0 {
+                    continue;
+                }
+                let mut cells: Vec<(u16, u16)> = self.type_cells[ty].iter().map(|&c| (row[c as usize], c)).collect();
+                cells.sort_by_key(|x| x.0);
+                for &(dd, c) in cells.iter().take(*SHARED_CELLS) {
+                    if dd == UNREACH {
+                        continue;
+                    }
+                    inv[ty] += 1;
+                    let item = self.reach_item[&(c, ty as u8)];
+                    path.push((SStop::P { item, cell: c }, [0; NT]));
+                    self.rec_seq(st, trucks, ready, c, t + dd as f64 + 1.0, inv, need, points, depth - 1, path, best);
+                    path.pop();
+                    inv[ty] -= 1;
+                }
+            }
+        }
+    }
+}
+
+static SHARED: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("SHARED", 0) as usize);
+static SHARED_CELLS: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("SHARED_CELLS", 3) as usize);
+static SHARED_BONUS: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("SHARED_BONUS", 5.0));
+static SHARED_DEPTH: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| tune_i("SHARED_DEPTH", 5) as u32);
+
 // ---------- brain ----------
 
 #[derive(Clone)]
@@ -1525,6 +1619,131 @@ impl Brain {
         acts
     }
 
+    /// Small fleets, shared demand: each bot runs the lookahead over every truck's remaining
+    /// need; bots plan in turn and claim what their whole sequence delivers. All bot orders
+    /// are tried (3 bots: 6) and the one with the highest summed points per round wins.
+    fn shared_solo(&mut self, p: &Parsed, t0: Instant) -> Vec<Action> {
+        if self.solo.is_none() {
+            self.solo = Some(Solo::new(self.store.as_ref().unwrap(), &self.item_type));
+        }
+        let nb = p.pos.len();
+        let ntr = p.need.len();
+        let horizon = self.cfg.horizon as i64;
+        let st = self.store.as_ref().unwrap();
+        let solo = self.solo.as_ref().unwrap();
+        let mut best_total = f64::NEG_INFINITY;
+        let mut best_intents: Vec<Intent> = vec![];
+        let orders: Vec<Vec<usize>> = if nb <= 4 && tune_i("SHARED_PERM", 1) == 1 { permutations(&(0..nb).collect::<Vec<_>>()) } else { vec![(0..nb).collect()] };
+        // Bots standing at a docked truck with something it needs load first, in ID order.
+        let mut left0: Vec<Option<TC>> = p.need.clone();
+        let mut loading = vec![false; nb];
+        for b in 0..nb {
+            let inv = p.inv[b];
+            if let Some(here) = st.here_truck(p.pos[b]) {
+                if p.tstate[here] == "docked" {
+                    if let Some(l) = left0[here].as_mut() {
+                        if (0..NT).any(|ty| inv[ty] > 0 && l[ty] > 0) {
+                            for ty in 0..NT {
+                                l[ty] -= inv[ty].min(l[ty]).max(0);
+                            }
+                            loading[b] = true;
+                        }
+                    }
+                }
+            }
+        }
+        for ord in orders {
+            let mut left: Vec<Option<TC>> = left0.clone();
+            let mut intents = vec![Intent::Act(Action::Wait); nb];
+            let mut total = 0.0;
+            for &b in &ord {
+                let pb = p.pos[b];
+                let mut inv = p.inv[b];
+                if loading[b] {
+                    // After loading it keeps whatever the truck did not take; plan with that.
+                    intents[b] = Intent::Act(Action::Load);
+                    continue;
+                }
+                let _ = &mut inv;
+                let need_b: Vec<(usize, TC)> = (0..ntr).filter_map(|t| left[t].map(|c| (t, c))).collect();
+                let sb = solo.plan_seq(st, pb, &inv, &need_b, &p.ready, *SHARED_DEPTH);
+                if sb.rate > 0.0 {
+                    total += sb.rate;
+                }
+                // Claim the deliveries of the whole sequence, and picks not yet loaded within it
+                // against the earliest-ready truck still needing that type.
+                let mut pending = [0i16; NT];
+                for (stop, hit) in &sb.path {
+                    match *stop {
+                        SStop::L { tr, .. } => {
+                            if let Some(l) = left[tr].as_mut() {
+                                for ty in 0..NT {
+                                    l[ty] -= hit[ty];
+                                    pending[ty] -= hit[ty];
+                                }
+                            }
+                        }
+                        SStop::P { item, .. } => {
+                            pending[self.item_type[item] as usize] += 1;
+                        }
+                    }
+                }
+                for ty in 0..NT {
+                    let mut k = pending[ty];
+                    while k > 0 {
+                        let cand = (0..ntr).filter(|&t| left[t].map(|l| l[ty] > 0).unwrap_or(false))
+                            .min_by(|&a, &c| p.ready[a].partial_cmp(&p.ready[c]).unwrap());
+                        let Some(t) = cand else { break };
+                        left[t].as_mut().unwrap()[ty] -= 1;
+                        k -= 1;
+                    }
+                }
+                intents[b] = match sb.path.first().map(|x| x.0) {
+                    None => Intent::Go { goals: self.park_goals(pb, false), hold: horizon + 2, rank: 4 },
+                    Some(SStop::P { item, cell }) => {
+                        if pb == cell { Intent::Act(Action::Pick(item)) } else { Intent::Go { goals: vec![cell], hold: 2, rank: 1 } }
+                    }
+                    Some(SStop::L { tr, .. }) => {
+                        let mut cells = st.load_cells[tr].clone();
+                        cells.sort();
+                        if cells.contains(&pb) {
+                            Intent::Go { goals: vec![pb], hold: horizon + 2, rank: 0 }
+                        } else {
+                            let r = p.ready[tr];
+                            Intent::Go { goals: cells, hold: f64::max(2.0, r + 2.0) as i64, rank: if r == 0.0 { 0 } else { 2 } }
+                        }
+                    }
+                };
+            }
+            if total > best_total {
+                best_total = total;
+                best_intents = intents;
+            }
+        }
+        let intents = best_intents;
+        let movers: Vec<usize> = (0..nb).filter(|&b| matches!(intents[b], Intent::Go { .. })).collect();
+        for &b in &movers {
+            if let Intent::Go { rank, .. } = intents[b] {
+                self.starve[b] = if rank <= 1 { self.starve[b] + 1 } else { 0 };
+            }
+        }
+        let mut order_ids = movers.clone();
+        let key = |b: usize, s: &Brain| -> f64 {
+            let Intent::Go { rank, .. } = intents[b] else { return 0.0 };
+            rank as f64 - (s.stuck[b].min(12) as f64) / 3.0 - s.starve[b] as f64 / 4.0
+        };
+        order_ids.sort_by(|&a, &b| key(a, self).partial_cmp(&key(b, self)).unwrap().then(a.cmp(&b)));
+        let mut acts = vec![];
+        for _ in 0..4 {
+            let (a, failed) = self.plan_moves(p, &intents, &order_ids, t0);
+            acts = a;
+            let Some(f) = failed else { break };
+            order_ids.retain(|&x| x != f);
+            order_ids.insert(0, f);
+        }
+        acts
+    }
+
     fn decide(&mut self, state: &Value) -> Vec<Value> {
         let t0 = Instant::now();
         let need_reset = match &self.store {
@@ -1580,6 +1799,8 @@ impl Brain {
 
         let acts = if nb == 1 {
             self.solo_step(&p)
+        } else if nb <= *SHARED {
+            self.shared_solo(&p, t0)
         } else if nb <= self.cfg.multi_solo {
             self.multi_solo(&p, t0)
         } else {
