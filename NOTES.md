@@ -527,6 +527,9 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
 - Launcher now runs Rust for 5+ bots. With 0.12 s simulated server latency vs Python: Hard **+16.4 ± 6.0**,
   Expert **+9.1 ± 5.9** (32 seeds), Nightmare **+13.8 ± 10.7** (16). Game time: Hard 73 s / Expert 75 s of
   120, Nightmare 101 s of 300 — room left for more search on Nightmare.
+- Ranked, one game each (2026-11-17): Hard **274** (new best, was 266) · Expert **287** (new best, was 280) ·
+  Nightmare **696** (new best, was 688). Game times 92 s / 94 s / 126 s. Best total now 196 + 247 + 274 + 287 +
+  696 = **1700**.
 
 ### Nightmare home trucks and aisle zones (2026-11-16, user idea) — ❌ not shipped
 
