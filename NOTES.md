@@ -537,8 +537,8 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   delay only ~2.5. Items spread over ~3.4 carriers per order.
 - Near-bay staging (`STAGE_NEAR`, tops of 2-wide aisles): −10.1 ± 17.0; margin 20: −5.4 ± 16.3; margin 8:
   −11.4 ± 12.2; near + margin 20: +1.7 ± 13.6. ❌ No gain.
-- ⏳ `LOAD_W`: extra cost per separate delivery in the regret objective, so an order's items gather on fewer
-  carriers (the objective is flat while a truck is away, so it never preferred consolidation).
+- ❌ `LOAD_W` (extra cost per separate delivery, to gather an order on fewer carriers): Nightmare 2 → −0.9 ± 15.1,
+  5 → −4.6 ± 11.8, 10 → −5.1 ± 12.6 (16 seeds); Expert 5 → −1.7 ± 5.6 (32). No gain.
 
 ### Nightmare home trucks and aisle zones (2026-11-16, user idea) — ❌ not shipped
 
