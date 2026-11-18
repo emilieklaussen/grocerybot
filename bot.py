@@ -528,6 +528,9 @@ class RegretAssigner:
         return self.routes
 
 
+DOCK_C = float(os.environ.get("GB_DOCK_C", "0"))
+
+
 class SoloPlanner:
     """Exact lookahead for a one-bot store (Easy).
 
@@ -552,12 +555,22 @@ class SoloPlanner:
 
     def plan(self, pos, inv, need, ready, docked):
         st = self.st
-        best = [(-1.0, None)]
+        best = [(-INF, None)]
         trucks = list(need)
+        dock_c = DOCK_C
+        done_at = {}
 
         def rec(cur, t, inv, need, points, depth, first):
             if t > 0 and points > 0:
-                rate = points / t
+                score = points
+                if dock_c:
+                    # Each round a truck stands docked with its order unfinished costs dock_c.
+                    for tr in trucks:
+                        start = ready[tr]
+                        end = done_at.get(tr, t)
+                        if end > start:
+                            score -= dock_c * (end - start)
+                rate = score / t
                 if rate > best[0][0]:
                     best[0] = (rate, first)
             if depth == 0:
@@ -581,7 +594,10 @@ class SoloPlanner:
                 new_inv = list((Counter(inv) - hit).elements())
                 new_need = dict(need)
                 new_need[tr] = left
+                if not left:
+                    done_at[tr] = arrive
                 rec(lc, arrive, new_inv, new_need, points + gain, depth - 1, first or ("L", tr, lc))
+                done_at.pop(tr, None)
             # Pick stops.
             if len(inv) < CAPACITY:
                 dist = st.dist_from(cur)
