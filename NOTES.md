@@ -593,6 +593,12 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   −0.1 ± 5.3. Shipped: TRIPS 2 for ≤ 3 bots (Medium).
   Ranked Medium (2026-11-18, `5525496`): **286** (new best, was 247; 32 orders, 126 items), 231, 233, 239 —
   mean 247 (earlier mean 235). Best total now 196 + 286 + 274 + 313 + 727 = **1796**.
+- Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
+  docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
+  items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
+  0.2 −0.5 ± 1.4, 0.4 +0.1 ± 2.6, 0.8 −3.2 ± 3.2 (32 seeds); waits unchanged (17.4 → 17.1). Truck 1 sits
+  above the two-product middle aisle, so its items are cheapest; a truck-2 trip costs more travel than the
+  waits it saves. The bot, not the trucks, is the bottleneck.
 - ❌ `LOAD_W` (extra cost per separate delivery, to gather an order on fewer carriers): Nightmare 2 → −0.9 ± 15.1,
   5 → −4.6 ± 11.8, 10 → −5.1 ± 12.6 (16 seeds); Expert 5 → −1.7 ± 5.6 (32). No gain.
 
