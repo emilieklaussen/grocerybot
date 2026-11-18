@@ -1,7 +1,7 @@
 """Launcher: picks the bot per store from the first game_state.
 
-Medium, Hard, Expert and Nightmare (2+ bots) run the Rust port with randomized priority orders
-(+9 / +10 / +12 / +12 in the simulator); Easy (one bot) runs bot.py (see NOTES.md).
+Medium, Hard, Expert and Nightmare (2+ bots) run the Rust fleet planner with randomized priority orders
+(Medium also plans two trips per bot); Easy (one bot) runs bot.py (see NOTES.md).
 Answers hello itself, then relays the protocol to the chosen child process.
 """
 

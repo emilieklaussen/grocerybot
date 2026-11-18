@@ -581,6 +581,16 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   demanded items with best cells and order: 18.8 rounds per trip = 6.3 rounds per item; we take ~8.1.
   #1's 348 needs ~5.8 rounds per item, so they must choose items that cluster better than random and
   lose little to traffic. Our routes are near the random-trip optimum; the gap is selection + traffic.
+- Medium round classification (2 seeds): 70% shortest-path progress, 12% picks, 7% loads, 4.7% detours,
+  4.6% waits, 0.4% waiting at a load cell. Traffic costs ~9% only.
+- ❌ Aisle congestion cost (`CONG` = extra distance per other bot in or planning picks in the same 1-wide
+  aisle, for choosing the shelf copy; `CONG_OBJ` = same in the insertion cost): CONG 3 −0.6 ± 5.3, 8 +1.5 ± 5.8,
+  3 + OBJ 3 +4.2 ± 4.9. Not shipped.
+- ✅ **Multi-trip routes (`TRIPS`)**: a bot's route may hold picks for later trips (room = free capacity +
+  3 × (TRIPS − 1); capacity is checked along the route), so items no bot can carry now get grouped into
+  sensible next trips instead of being grabbed greedily later. Medium TRIPS 2 **+10.5 ± 4.0**, 3 +11.2 ± 5.2
+  (seeds 501–532); fresh seeds 601–632: 2 **+7.8 ± 4.9**, 3 +7.5 ± 5.3. Hard 2 −2.3 ± 5.6, Expert 2
+  −0.1 ± 5.3. Shipped: TRIPS 2 for ≤ 3 bots (Medium).
 - ❌ `LOAD_W` (extra cost per separate delivery, to gather an order on fewer carriers): Nightmare 2 → −0.9 ± 15.1,
   5 → −4.6 ± 11.8, 10 → −5.1 ± 12.6 (16 seeds); Expert 5 → −1.7 ± 5.6 (32). No gain.
 
