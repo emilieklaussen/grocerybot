@@ -553,6 +553,7 @@ static ARRIVAL_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f(
 static DEFER: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("DEFER", 1e9));
 static CONG: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("CONG", 0.0));
 static CONG_OBJ: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("CONG_OBJ", 0.0));
+static DOCK_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("DOCK_W", 0.0));
 static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
 
 impl<'a> Regret<'a> {
@@ -605,6 +606,10 @@ impl<'a> Regret<'a> {
                     // Each separate delivery costs LOAD_W extra (scaled into ARRIVAL_W units), so an
                     // order's items gather on fewer carriers that can all stand on the bay at docking.
                     total += t + self.load_w / *ARRIVAL_W;
+                    if *DOCK_W > 0.0 && self.ready[tr] == 0.0 {
+                        // DOCK_W: every delivery to a docked truck counts, not only the last one.
+                        total += *DOCK_W / *ARRIVAL_W * t;
+                    }
                 }
             }
         }
@@ -1943,7 +1948,7 @@ impl Brain {
                 pos: p.pos.clone(),
                 held: held.clone(),
                 base_load: p.inv_list.iter().map(|l| l.len() as i32).collect(),
-                room: p.inv_list.iter().map(|l| CAPACITY - l.len() as i32 + CAPACITY * (tune_i("TRIPS", if nb <= 3 { 2 } else { 1 }) as i32 - 1)).collect(),
+                room: p.inv_list.iter().enumerate().map(|(b, l)| if b >= tune_i("ACTIVE", 999) as usize { 0 } else { CAPACITY - l.len() as i32 + CAPACITY * (tune_i("TRIPS", if nb <= 3 { 2 } else { 1 }) as i32 - 1) }).collect(),
                 type_dist: HashMap::new(),
                 routes: vec![vec![]; nb],
                 arrivals: vec![vec![-1.0; nb]; ntr],
