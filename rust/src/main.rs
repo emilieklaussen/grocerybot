@@ -2131,6 +2131,43 @@ impl Brain {
                 continue;
             }
             let st = self.store.as_ref().unwrap();
+            // SPEC: an idle bot with room picks a speculative item: a type stored far from the
+            // trucks that few bots hold loose. When an order wants it, it is already on the floor.
+            let spec_max = tune_i("SPEC", 0) as usize;
+            if spec_max > 0 && p.inv_list[b].len() < spec_max {
+                let copies = tune_i("SPEC_COPIES", 2) as i32;
+                let mut loose_n = [0i32; NT];
+                for &(bb, idx, ty) in &loose {
+                    if !used.contains(&(bb, idx)) {
+                        loose_n[ty as usize] += 1;
+                    }
+                }
+                let mut best: Option<(f64, usize, u16)> = None;
+                for ty in 0..st.items_by_type.len().min(NT) {
+                    if loose_n[ty] >= copies {
+                        continue;
+                    }
+                    for &item in &st.items_by_type[ty] {
+                        for &cell in &st.access[item] {
+                            let far: f64 = (0..ntr).map(|t| st.d_load(cell, t).0).sum::<f64>() / ntr as f64;
+                            let v = far - tune_f("SPEC_GO", 0.7) * st.d(pb, cell);
+                            if best.map(|x| v > x.0).unwrap_or(true) {
+                                best = Some((v, item, cell));
+                            }
+                        }
+                    }
+                }
+                if let Some((v, item, cell)) = best {
+                    if v > tune_f("SPEC_MIN", 0.0) {
+                        if pb == cell {
+                            intents[b] = Intent::Act(Action::Pick(item));
+                        } else {
+                            intents[b] = Intent::Go { goals: vec![cell], hold: 2, rank: 3 };
+                        }
+                        continue;
+                    }
+                }
+            }
             let goals = if self.cfg.zone_park && !st.zone_goals.is_empty() {
                 // Idle: wait at the end of this bot's own aisle (at least one bot per aisle).
                 let z = &st.zone_goals[b % st.zone_goals.len()];
