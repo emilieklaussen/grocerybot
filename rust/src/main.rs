@@ -1942,7 +1942,7 @@ impl Brain {
                 pos: p.pos.clone(),
                 held: held.clone(),
                 base_load: p.inv_list.iter().map(|l| l.len() as i32).collect(),
-                room: p.inv_list.iter().map(|l| CAPACITY - l.len() as i32).collect(),
+                room: p.inv_list.iter().map(|l| CAPACITY - l.len() as i32 + CAPACITY * (tune_i("TRIPS", 1) as i32 - 1)).collect(),
                 type_dist: HashMap::new(),
                 routes: vec![vec![]; nb],
                 arrivals: vec![vec![-1.0; nb]; ntr],
