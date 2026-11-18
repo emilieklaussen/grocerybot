@@ -593,6 +593,7 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   −0.1 ± 5.3. Shipped: TRIPS 2 for ≤ 3 bots (Medium).
   Ranked Medium (2026-11-18, `5525496`): **286** (new best, was 247; 32 orders, 126 items), 231, 233, 239 —
   mean 247 (earlier mean 235). Best total now 196 + 286 + 274 + 313 + 727 = **1796**.
+  Six more ranked Medium (user-approved): 233, 234, 246, 260, 246, 226 — no new best; mean of all 10 games 243.
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
