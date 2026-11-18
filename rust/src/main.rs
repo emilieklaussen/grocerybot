@@ -551,6 +551,8 @@ struct Regret<'a> {
 static UNASSIGNED: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("UNASSIGNED", 400.0));
 static ARRIVAL_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("ARRIVAL_W", 0.1));
 static DEFER: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("DEFER", 1e9));
+static CONG: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("CONG", 0.0));
+static CONG_OBJ: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("CONG_OBJ", 0.0));
 static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
 
 impl<'a> Regret<'a> {
@@ -647,16 +649,44 @@ impl<'a> Regret<'a> {
         best.1
     }
 
-    fn pick_cell(&self, typ: u8, prev: u16, nxt: Option<u16>, tr: usize) -> Option<(u16, u16)> {
+    /// Narrow aisle column of a cell (both side neighbours blocked), or None.
+    fn aisle(&self, c: u16) -> Option<i32> {
+        let st = self.st;
+        let (x, _) = st.xy(c);
+        let blocked = |xx: i32| xx < 0 || xx >= st.w || !st.walk[(c as i32 - x + xx) as usize];
+        if blocked(x - 1) && blocked(x + 1) { Some(x) } else { None }
+    }
+
+    /// CONG: other bots in, or planning picks in, the same narrow aisle as `cell`.
+    fn congestion(&self, bid: usize, cell: u16) -> f64 {
+        let Some(ax) = self.aisle(cell) else { return 0.0 };
+        let mut n = 0.0;
+        for b in 0..self.routes.len() {
+            if b == bid {
+                continue;
+            }
+            let mut hit = self.aisle(self.pos[b]) == Some(ax);
+            if !hit {
+                hit = self.routes[b].iter().any(|s| matches!(s, Stop::P { cell: c, .. } if self.aisle(*c) == Some(ax)));
+            }
+            if hit {
+                n += 1.0;
+            }
+        }
+        n
+    }
+
+    fn pick_cell(&self, bid: usize, typ: u8, prev: u16, nxt: Option<u16>, tr: usize) -> Option<(u16, u16)> {
         let st = self.st;
         let mut best = (INF, None);
+        let cong = *CONG;
         for &item in &st.items_by_type[typ as usize] {
             for &cell in &st.access[item] {
                 let a = st.d(prev, cell);
                 let b = match nxt {
                     Some(nc) => st.d(cell, nc),
                     None => st.d_load(cell, tr).0,
-                };
+                } + if cong > 0.0 { cong * self.congestion(bid, cell) } else { 0.0 };
                 if a + b < best.0 {
                     best = (a + b, Some((item as u16, cell)));
                 }
@@ -707,14 +737,14 @@ impl<'a> Regret<'a> {
             let prev = self.stop_cell(bid, stops, q1);
             if (q1 as i64) <= last_load {
                 let nxt = self.stop_pos(&stops[q1]);
-                if let Some((item, cell)) = self.pick_cell(typ, prev, Some(nxt), tr as usize) {
+                if let Some((item, cell)) = self.pick_cell(bid, typ, prev, Some(nxt), tr as usize) {
                     let mut v = stops.clone();
                     v.insert(q1, Stop::P { typ, tr, item, cell });
                     out.push(v);
                 }
             } else {
                 let nxt = if q1 < n { Some(self.stop_pos(&stops[q1])) } else { None };
-                let Some((item, cell)) = self.pick_cell(typ, prev, nxt, tr as usize) else { continue };
+                let Some((item, cell)) = self.pick_cell(bid, typ, prev, nxt, tr as usize) else { continue };
                 let mut with_pick = stops.clone();
                 with_pick.insert(q1, Stop::P { typ, tr, item, cell });
                 let base = if last_load >= 0 {
@@ -763,6 +793,11 @@ impl<'a> Regret<'a> {
             for new in self.insertions(bid, unit) {
                 let away = if self.home[bid] != unit.0 as usize { self.truck_w } else { 0.0 };
                 let mut d = self.objective_delta(bid, &new) + away;
+                if *CONG_OBJ > 0.0 && d < INF {
+                    if let Some(Stop::P { cell, .. }) = new.iter().find(|s| matches!(s, Stop::P { tr, typ: ty, .. } if *tr == unit.0 && *ty == unit.1) && !self.routes[bid].contains(s)) {
+                        d += *CONG_OBJ * self.congestion(bid, *cell);
+                    }
+                }
                 if *DEFER < 1e8 && d < INF {
                     // DEFER: don't let an extra pickup delay this bot's deliveries to other trucks
                     // by more than DEFER rounds; the unit waits for a later trip instead.
