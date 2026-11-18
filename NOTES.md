@@ -594,6 +594,21 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   Ranked Medium (2026-11-18, `5525496`): **286** (new best, was 247; 32 orders, 126 items), 231, 233, 239 —
   mean 247 (earlier mean 235). Best total now 196 + 286 + 274 + 313 + 727 = **1796**.
   Six more ranked Medium (user-approved): 233, 234, 246, 260, 246, 226 — no new best; mean of all 10 games 243.
+- Hard / Expert diagnosis (2026-11-18): rounds — Hard 72% shortest-path moves, 9% picks, 8.6% waits; Expert
+  69% moves, 5.4% picks, 13.8% waits. Trucks docked: Expert 708 of 1200 truck-rounds (in 489 of them every
+  needed type is in some bot's hands), mean stay 25 rounds; Hard 520 of 900 (410), mean 17. Expert seed 1:
+  the first stay is 41–67 rounds for every truck (bots start bottom-right), and the long later stays (20–46)
+  are trucks whose order types are stored at the other end of the store (e.g. truck 3, far right, needing
+  eggs/butter/milk from the far-left shelves: one carrier walks the whole top row). Fetching far items takes
+  longer than the truck's trip, so pre-picking cannot hide it.
+- ❌ Radical tries for Hard/Expert (32 seeds each, latency 0.12):
+  | Idea | Hard | Expert |
+  |---|---|---|
+  | Fewer active bots (`ACTIVE` 4 of 5) | 234 vs 261 (4 seeds) | — |
+  | Two-trip routes (`TRIPS` 2) | −2.3 ± 5.6 | −0.1 ± 5.3 |
+  | Cap on delaying other deliveries (`DEFER` 3 / 8) | −4.3 ± 4.0 / −0.0 ± 4.9 | −0.6 ± 5.7 / +1.3 ± 5.6 |
+  | Every delivery to a docked truck counts (`DOCK_W` 0.3 / 1.0) | +0.2 ± 5.1 / −1.6 ± 6.8 | +2.2 ± 6.0 / −0.7 ± 5.0 |
+  | Speculative stocking: idle bots pre-pick far-stored types (`SPEC` 1 / 2) | — | −0.1 ± 6.2 / −2.9 ± 6.8 |
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
