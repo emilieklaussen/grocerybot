@@ -591,6 +591,8 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   sensible next trips instead of being grabbed greedily later. Medium TRIPS 2 **+10.5 ± 4.0**, 3 +11.2 ± 5.2
   (seeds 501–532); fresh seeds 601–632: 2 **+7.8 ± 4.9**, 3 +7.5 ± 5.3. Hard 2 −2.3 ± 5.6, Expert 2
   −0.1 ± 5.3. Shipped: TRIPS 2 for ≤ 3 bots (Medium).
+  Ranked Medium (2026-11-18, `5525496`): **286** (new best, was 247; 32 orders, 126 items), 231, 233, 239 —
+  mean 247 (earlier mean 235). Best total now 196 + 286 + 274 + 313 + 727 = **1796**.
 - ❌ `LOAD_W` (extra cost per separate delivery, to gather an order on fewer carriers): Nightmare 2 → −0.9 ± 15.1,
   5 → −4.6 ± 11.8, 10 → −5.1 ± 12.6 (16 seeds); Expert 5 → −1.7 ± 5.6 (32). No gain.
 
