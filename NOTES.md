@@ -609,6 +609,21 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   | Cap on delaying other deliveries (`DEFER` 3 / 8) | −4.3 ± 4.0 / −0.0 ± 4.9 | −0.6 ± 5.7 / +1.3 ± 5.6 |
   | Every delivery to a docked truck counts (`DOCK_W` 0.3 / 1.0) | +0.2 ± 5.1 / −1.6 ± 6.8 | +2.2 ± 6.0 / −0.7 ± 5.0 |
   | Speculative stocking: idle bots pre-pick far-stored types (`SPEC` 1 / 2) | — | −0.1 ± 6.2 / −2.9 ± 6.8 |
+- ❌ Multi-round rollout planner (`GB_ROLL` = candidates, 2026-11-19): each round the LNS plan and K−1
+  variants (random destroy + random-order repair) are scored by simulating ROLL_H rounds in an abstract model
+  (BFS walks without collisions, pick 1 round, load at docked trucks, a completed truck leaves for a trip drawn
+  from observed trips and returns with an order drawn from observed sizes and uniform types; plain regret
+  re-planning every ROLL_REPLAN = 5 rounds after the first 5 rounds follow the candidate; terminal 0.5 per
+  committed carried item). Common random numbers across candidates.
+  | Setting | Hard | Expert |
+  |---|---|---|
+  | K 4, 3 scenarios, H 40 | **−8.8 ± 4.9** | — |
+  | K 8, 3 scenarios, H 40 | −3.0 ± 5.4 | — |
+  | K 4, 8 scenarios, margin 1/scenario, H 20 | −1.0 ± 5.0 | +3.1 ± 5.7 |
+  | K 4, 8 scenarios, margin 1/scenario, H 40 | −3.2 ± 5.8 | — |
+  With few scenarios the max over candidates mostly picks noise; with a margin it rarely switches and is
+  neutral. The abstract model is no better a judge than the analytic objective (it ignores traffic and
+  knows no more about future orders), so it cannot rank nearby plans. Not shipped.
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
