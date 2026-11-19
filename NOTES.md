@@ -646,6 +646,11 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   completion 10.2 rounds after docking; at docking it expects 15.5; actual 22.0. So the planner accepts
   ~10 docked rounds by choice (its carriers serve other trucks first) and execution then slips ~40%.
   Correcting the bias (`TRAVEL`, `READY_PAD`) or forcing delivery (`URGENT_*`, `DEFER`) did not help.
+- ❌ Arrival-timed planning (2026-11-19). The regret objective already is "minimise every truck's completion
+  time given its known arrival" (route times are max(walk, ready)), so the rewrite reduces to two missing
+  pieces: carrier timelines beyond one trip and calibrated walk times. Nightmare (16 seeds vs 688.8):
+  `TRIPS` 2 +2.4 ± 10.1; `TRIPS` 2 + `TRAVEL` 1.4 −1.6 ± 13.4; `TRIPS` 3 + `TRAVEL` 1.4 −6.1 ± 15.6
+  (games ≤ 127 s of 300, no timeouts). No gain.
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
