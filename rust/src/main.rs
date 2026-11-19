@@ -2683,6 +2683,18 @@ impl Brain {
                     intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 3 };
                 } else {
                     let mut cells = st.load_cells[tr].clone();
+                    if r > tune_f("LC_NOEXIT", 1e9) {
+                        // Truck not here yet: wait on load cells that are not aisle exits, so the
+                        // aisle below stays open (exits are still used once the truck is close).
+                        let w = st.w as u16;
+                        let dead: Vec<u16> = cells.iter().copied().filter(|&c| {
+                            let s = c as usize + w as usize;
+                            s >= st.n || !st.walk[s]
+                        }).collect();
+                        if !dead.is_empty() {
+                            cells = dead;
+                        }
+                    }
                     cells.sort();
                     let hold = f64::max(2.0, r - dd + 2.0);
                     intents[b] = Intent::Go { goals: cells, hold: if hold.is_finite() { hold as i64 } else { 2 }, rank: if r == 0.0 { 0 } else { 2 } };
