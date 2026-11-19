@@ -1150,6 +1150,175 @@ static SHARED_CELLS: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tu
 static SHARED_BONUS: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("SHARED_BONUS", 5.0));
 static SHARED_DEPTH: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| tune_i("SHARED_DEPTH", 5) as u32);
 
+// ---------- multi-round rollout (ROLL) ----------
+
+/// Abstract forward model: bots walk BFS-shortest paths (no collisions), pick in one round,
+/// load at a docked truck; a completed truck leaves and returns after a sampled trip with a
+/// sampled order. Every `replan` rounds (after the first `first_len` rounds, which follow the
+/// candidate routes) the plain regret insertion re-plans from scratch. Returns points scored.
+struct RollModel<'a> {
+    st: &'a Store,
+    trips: Vec<i32>,
+    sizes: Vec<usize>,
+    types: Vec<u8>,
+}
+
+#[derive(Clone)]
+struct RTruck {
+    back: i32, // 0 = docked
+    need: TC,
+}
+
+impl<'a> RollModel<'a> {
+    fn plan(&self, pos: &[u16], inv: &[Vec<(u8, i8)>], trucks: &[RTruck]) -> Vec<Vec<Stop>> {
+        let nb = pos.len();
+        let ntr = trucks.len();
+        let ready: Vec<f64> = trucks.iter().map(|t| t.back as f64).collect();
+        let mut held = vec![[0i32; MAXTR]; nb];
+        let mut rem: Vec<TC> = trucks.iter().map(|t| t.need).collect();
+        for b in 0..nb {
+            for &(ty, tr) in &inv[b] {
+                if tr >= 0 {
+                    held[b][tr as usize] += 1;
+                    rem[tr as usize][ty as usize] -= 1;
+                }
+            }
+        }
+        let mut ra = Regret {
+            st: self.st,
+            ready: &ready,
+            cache: HashMap::new(),
+            pos: pos.to_vec(),
+            held: held.clone(),
+            base_load: inv.iter().map(|l| l.len() as i32).collect(),
+            room: inv.iter().map(|l| CAPACITY - l.len() as i32).collect(),
+            type_dist: HashMap::new(),
+            routes: vec![vec![]; nb],
+            arrivals: vec![vec![-1.0; nb]; ntr],
+            open: vec![],
+            home: vec![0; nb],
+            load_w: 0.0,
+            truck_w: 0.0,
+            travel: 1.0,
+            ready_pad: 0.0,
+            urgent: vec![None; nb],
+        };
+        for b in 0..nb {
+            let s0 = ra.initial(b);
+            ra.commit(b, s0);
+        }
+        let mut units = vec![];
+        for tr in 0..ntr {
+            for ty in 0..NT {
+                for _ in 0..rem[tr][ty].max(0) {
+                    units.push((tr as u8, ty as u8));
+                }
+            }
+        }
+        let far = Instant::now() + std::time::Duration::from_secs(5);
+        ra.repair(units, far);
+        ra.routes
+    }
+
+    fn step_toward(&self, from: u16, to: u16) -> u16 {
+        let d0 = self.st.d(from, to);
+        for &n in &self.st.nbrs[from as usize] {
+            if self.st.d(n, to) < d0 {
+                return n;
+            }
+        }
+        from
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run(&self, pos0: &[u16], inv0: &[Vec<(u8, i8)>], trucks0: &[RTruck], first: &[Vec<Stop>], first_len: i32,
+           replan: i32, h: i32, rng: &mut Rng, term: f64) -> f64 {
+        let st = self.st;
+        let mut pos = pos0.to_vec();
+        let mut inv = inv0.to_vec();
+        let mut trucks = trucks0.to_vec();
+        let mut routes = first.to_vec();
+        let nb = pos.len();
+        let mut pts = 0.0;
+        let mut since = 0;
+        for t in 0..h {
+            if t >= first_len && (t == first_len || since >= replan) {
+                routes = self.plan(&pos, &inv, &trucks);
+                since = 0;
+            }
+            since += 1;
+            let mut closed = vec![false; trucks.len()];
+            for b in 0..nb {
+                let Some(s) = routes[b].first().copied() else { continue };
+                match s {
+                    Stop::P { typ, tr, cell, .. } => {
+                        if pos[b] == cell {
+                            if inv[b].len() < CAPACITY as usize {
+                                inv[b].push((typ, tr as i8));
+                            }
+                            routes[b].remove(0);
+                        } else {
+                            pos[b] = self.step_toward(pos[b], cell);
+                        }
+                    }
+                    Stop::L { tr } => {
+                        let tr = tr as usize;
+                        if st.load_cells[tr].contains(&pos[b]) {
+                            if trucks[tr].back == 0 && !closed[tr] {
+                                let mut keep = vec![];
+                                for &(ty, ctr) in &inv[b] {
+                                    if ctr as usize == tr && ctr >= 0 && trucks[tr].need[ty as usize] > 0 {
+                                        trucks[tr].need[ty as usize] -= 1;
+                                        pts += 1.0;
+                                    } else {
+                                        keep.push((ty, ctr));
+                                    }
+                                }
+                                inv[b] = keep;
+                                routes[b].remove(0);
+                                if trucks[tr].need.iter().all(|&v| v <= 0) {
+                                    pts += 5.0;
+                                    closed[tr] = true;
+                                    // Leave; the next order is drawn now, ready after the trip.
+                                    let trip = if self.trips.is_empty() { 12 } else { self.trips[rng.randrange(self.trips.len())] };
+                                    let n = if self.sizes.is_empty() { 4 } else { self.sizes[rng.randrange(self.sizes.len())] };
+                                    let mut need = [0i16; NT];
+                                    for _ in 0..n {
+                                        need[self.types[rng.randrange(self.types.len())] as usize] += 1;
+                                    }
+                                    trucks[tr] = RTruck { back: trip + 2, need };
+                                    // Items committed to this truck by other bots are now loose.
+                                    for bb in 0..nb {
+                                        for it in inv[bb].iter_mut() {
+                                            if it.1 as usize == tr {
+                                                it.1 = -1;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // else: wait for the truck
+                        } else {
+                            let (_, lc) = st.d_load(pos[b], tr);
+                            if let Some(lc) = lc {
+                                pos[b] = self.step_toward(pos[b], lc);
+                            }
+                        }
+                    }
+                }
+            }
+            for (k, tk) in trucks.iter_mut().enumerate() {
+                if !closed[k] && tk.back > 0 {
+                    tk.back -= 1;
+                }
+            }
+        }
+        // Terminal credit for items already carried toward a truck.
+        let carried: usize = inv.iter().map(|l| l.iter().filter(|x| x.1 >= 0).count()).sum();
+        pts + term * carried as f64
+    }
+}
+
 // ---------- brain ----------
 
 #[derive(Clone)]
@@ -1203,6 +1372,11 @@ struct Brain {
     item_type: Vec<u8>,
     plans: Vec<Vec<(usize, u8, usize)>>, // bot -> [(item, type, truck)]
     held_pref: Vec<Vec<((u8, usize), i32)>>,
+    trip_obs: Vec<i32>,
+    roll_switch: usize,
+    size_obs: Vec<usize>,
+    last_order_len: Vec<usize>,
+    last_tstate: Vec<String>,
     stuck: Vec<i32>,
     starve: Vec<i32>,
     last_seen: Vec<Option<TC>>,
@@ -1231,6 +1405,8 @@ struct Parsed {
     tstate: Vec<String>,
     need: Vec<Option<TC>>,
     ready: Vec<f64>,
+    rub: Vec<i64>,       // raw rounds_until_back per truck
+    req_len: Vec<usize>, // items_required length per truck (0 = none)
     round: i64,
     max_rounds: i64,
 }
@@ -1243,6 +1419,11 @@ impl Brain {
             item_type: vec![],
             plans: vec![],
             held_pref: vec![],
+            trip_obs: vec![],
+            roll_switch: 0,
+            size_obs: vec![],
+            last_order_len: vec![],
+            last_tstate: vec![],
             stuck: vec![],
             starve: vec![],
             last_seen: vec![],
@@ -1270,6 +1451,10 @@ impl Brain {
         self.item_type = state["items"].as_array().unwrap().iter().map(|i| st.type_ix[i["type"].as_str().unwrap()]).collect();
         self.plans = vec![vec![]; nb];
         self.held_pref = vec![vec![]; nb];
+        self.trip_obs = vec![];
+        self.size_obs = vec![];
+        self.last_order_len = vec![];
+        self.last_tstate = vec![];
         self.stuck = vec![0; nb];
         self.starve = vec![0; nb];
         self.last_seen = vec![None; nb];
@@ -1291,7 +1476,7 @@ impl Brain {
         let mut bots: Vec<&Value> = state["bots"].as_array().unwrap().iter().collect();
         bots.sort_by_key(|b| b["id"].as_i64().unwrap());
         let mut p = Parsed {
-            ids: vec![], pos: vec![], inv: vec![], inv_list: vec![], tstate: vec![], need: vec![], ready: vec![],
+            ids: vec![], pos: vec![], inv: vec![], inv_list: vec![], tstate: vec![], need: vec![], ready: vec![], rub: vec![], req_len: vec![],
             round: state["round"].as_i64().unwrap_or(0),
             max_rounds: state["max_rounds"].as_i64().unwrap_or(300),
         };
@@ -1313,10 +1498,16 @@ impl Brain {
         p.tstate = vec![String::new(); nt];
         p.need = vec![None; nt];
         p.ready = vec![0.0; nt];
+        p.rub = vec![0; nt];
+        p.req_len = vec![0; nt];
         for t in state["trucks"].as_array().unwrap() {
             let Some(&k) = st.truck_ix.get(&t["id"].as_i64().unwrap()) else { continue };
             let s = t["state"].as_str().unwrap_or("").to_string();
             let order = &t["order"];
+            p.rub[k] = t["rounds_until_back"].as_i64().unwrap_or(0);
+            if order.is_object() {
+                p.req_len[k] = order["items_required"].as_array().map(|a| a.len()).unwrap_or(0);
+            }
             let usable = s != "leaving" && order.is_object() && !order["complete"].as_bool().unwrap_or(false);
             if usable {
                 let mut c = [0i16; NT];
@@ -1869,6 +2060,21 @@ impl Brain {
         let horizon = self.cfg.horizon as i64;
         let need = &p.need;
         let mut remaining: Vec<TC> = need.iter().map(|n| n.unwrap_or([0; NT])).collect();
+        // Observed trip lengths and order sizes feed the rollout model (ROLL).
+        if self.last_tstate.len() != ntr {
+            self.last_tstate = vec![String::new(); ntr];
+            self.last_order_len = vec![0; ntr];
+        }
+        for tr in 0..ntr {
+            if p.tstate[tr] == "leaving" && self.last_tstate[tr] != "leaving" {
+                self.trip_obs.push((p.rub[tr] - 2).max(1) as i32);
+            }
+            if p.req_len[tr] > 0 && p.tstate[tr] != "leaving" && (self.last_tstate[tr] == "leaving" || self.last_order_len[tr] == 0) {
+                self.size_obs.push(p.req_len[tr]);
+            }
+            self.last_tstate[tr] = p.tstate[tr].clone();
+            self.last_order_len[tr] = p.req_len[tr];
+        }
 
         // 1. Commit carried items to trucks. Last round's commitments stand while still
         // needed (stops flip-flopping); the rest go earliest-delivery first.
@@ -2060,6 +2266,96 @@ impl Brain {
                     ra.arrivals = saved.1;
                     ra.open = saved.2;
                 }
+            }
+            let roll_k = tune_i("ROLL", 0) as usize;
+            if roll_k > 1 {
+                // Candidates: the LNS result plus perturbed variants (random destroy + repair).
+                let mut cands: Vec<Vec<Vec<Stop>>> = vec![ra.routes.clone()];
+                let destroy = tune_i("ROLL_DESTROY", 3) as usize;
+                for _ in 1..roll_k {
+                    let planned: Vec<(usize, usize)> = (0..nb).flat_map(|b| {
+                        ra.routes[b].iter().enumerate().filter(|(_, s)| matches!(s, Stop::P { .. })).map(move |(i, _)| (b, i)).collect::<Vec<_>>()
+                    }).collect();
+                    if planned.is_empty() {
+                        break;
+                    }
+                    let saved = (ra.routes.clone(), ra.arrivals.clone(), ra.open.clone());
+                    let mut chosen: Vec<(usize, usize)> = self.rng.sample(planned.len(), planned.len().min(destroy)).into_iter().map(|k| planned[k]).collect();
+                    chosen.sort_by_key(|x| std::cmp::Reverse(x.1));
+                    let mut removed = vec![];
+                    for (b, i) in chosen {
+                        if let Stop::P { typ, tr, .. } = ra.routes[b][i] {
+                            removed.push((tr, typ));
+                            ra.remove_pick(b, i);
+                        }
+                    }
+                    // Repair in random order (no regret) so variants differ.
+                    let n = removed.len();
+                    for k in (1..n).rev() {
+                        let j = self.rng.randrange(k + 1);
+                        removed.swap(k, j);
+                    }
+                    for u in removed {
+                        let (best, _) = ra.best_insertions(u);
+                        if let Some(bid) = best.1 {
+                            ra.commit(bid, best.2);
+                        }
+                    }
+                    cands.push(ra.routes.clone());
+                    ra.routes = saved.0;
+                    ra.arrivals = saved.1;
+                    ra.open = saved.2;
+                }
+                // Rollout state.
+                let mut inv0: Vec<Vec<(u8, i8)>> = vec![vec![]; nb];
+                for b in 0..nb {
+                    let mut c = self.held_pref[b].clone();
+                    for &ty in &p.inv_list[b] {
+                        let tr = c.iter_mut().find(|e| e.0.0 == ty && e.1 > 0).map(|e| { e.1 -= 1; e.0.1 as i8 }).unwrap_or(-1);
+                        inv0[b].push((ty, tr));
+                    }
+                }
+                let types: Vec<u8> = (0..st.items_by_type.len().min(NT)).filter(|&t| !st.items_by_type[t].is_empty()).map(|t| t as u8).collect();
+                let model = RollModel { st, trips: self.trip_obs.clone(), sizes: self.size_obs.clone(), types };
+                let scen = tune_i("ROLL_S", 3) as u64;
+                let h = tune_i("ROLL_H", 40) as i32;
+                let first_len = tune_i("ROLL_FIRST", 5) as i32;
+                let replan = tune_i("ROLL_REPLAN", 5) as i32;
+                let term = tune_f("ROLL_TERM", 0.5);
+                let roll_deadline = Instant::now() + std::time::Duration::from_secs_f64(tune_f("ROLL_BUDGET", 0.15));
+                let seed0 = self.rng.next();
+                let mut best = (f64::NEG_INFINITY, 0usize);
+                for (ci, c) in cands.iter().enumerate() {
+                    if ci > 0 && Instant::now() >= roll_deadline {
+                        break;
+                    }
+                    let mut tot = 0.0;
+                    for sc in 0..scen {
+                        let mut rng = Rng(seed0 ^ (sc.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1));
+                        let trucks0: Vec<RTruck> = (0..ntr).map(|tr| match need[tr] {
+                            Some(nd) => RTruck { back: p.ready[tr].round() as i32, need: nd },
+                            None => {
+                                let n = if model.sizes.is_empty() { 4 } else { model.sizes[rng.randrange(model.sizes.len())] };
+                                let mut nd = [0i16; NT];
+                                for _ in 0..n {
+                                    nd[model.types[rng.randrange(model.types.len())] as usize] += 1;
+                                }
+                                RTruck { back: p.rub[tr].max(1) as i32, need: nd }
+                            }
+                        }).collect();
+                        tot += model.run(&p.pos, &inv0, &trucks0, c, first_len, replan, h, &mut rng, term);
+                    }
+                    if tot > best.0 {
+                        best = (tot, ci);
+                    }
+                }
+                if best.1 != 0 {
+                    self.roll_switch += 1;
+                }
+                if p.round % 100 == 99 {
+                    log(&format!("roll: round {} switched {} cands {} trips {} sizes {}", p.round, self.roll_switch, cands.len(), self.trip_obs.len(), self.size_obs.len()));
+                }
+                ra.routes = cands[best.1].clone();
             }
             ra.routes
         };
