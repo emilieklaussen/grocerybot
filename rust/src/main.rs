@@ -2529,6 +2529,14 @@ impl Brain {
                     ra.open = saved.2;
                 }
             }
+            if tune_i("DEBUG_ARR", 0) == 1 {
+                for tr in 0..ntr {
+                    if need[tr].is_some() && p.ready[tr] <= 15.0 {
+                        let m = ra.arrivals[tr].iter().cloned().fold(-1.0, f64::max);
+                        log(&format!("ARR {} {} {} {:.1} {}", p.round, tr, p.ready[tr], m, ra.open.iter().filter(|u| u.0 as usize == tr).count()));
+                    }
+                }
+            }
             let roll_k = tune_i("ROLL", 0) as usize;
             if roll_k > 1 {
                 // Candidates: the LNS result plus perturbed variants (random destroy + repair).

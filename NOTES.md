@@ -634,6 +634,18 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
 - Nightmare round classification (fleet, seed 501): 59% shortest-path moves, 19.8% waits, 9% detours, 3.9%
   picks, 2.3% loads. Layout: every aisle opens onto the top row at a load cell (18 of the 28 top-row cells
   are load cells), so bots standing at bays also block aisle exits and the only top corridor.
+- ❌ Bay traffic (16 seeds vs 688.8): `LC_NOEXIT` (carriers waiting for a truck more than N rounds away
+  stand only on load cells that are not aisle exits) N=2 −4.6 ± 11.9, N=0 −8.2 ± 11.5; `ROW_TAX` 1.5
+  +0.6 ± 13.2, 3 −6.8 ± 19.5.
+- Where Nightmare time goes (seed 501, rounds that are neither a pick, a load nor progress): idle empty bots
+  waiting at the cross rows 17.4%, aisle detours 5.8%, carriers waiting in aisles 3.1%, top-row detours 2.9%,
+  carriers waiting on the top row 2.7%. Bay traffic is small; ~3.5 bots are idle at any time.
+- Last carrier of each order (seed 501, 55 docks): stay 22.4 rounds; at docking it is 13.6 steps away,
+  already holding 1.7 of the order's items, and does only 0.24 picks and 2.2 waits during the stay — it is
+  just far away. Plan vs reality (`GB_DEBUG_ARR` log): 10 rounds before docking the plan already expects
+  completion 10.2 rounds after docking; at docking it expects 15.5; actual 22.0. So the planner accepts
+  ~10 docked rounds by choice (its carriers serve other trucks first) and execution then slips ~40%.
+  Correcting the bias (`TRAVEL`, `READY_PAD`) or forcing delivery (`URGENT_*`, `DEFER`) did not help.
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
