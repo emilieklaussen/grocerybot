@@ -1373,6 +1373,8 @@ struct Brain {
     plans: Vec<Vec<(usize, u8, usize)>>, // bot -> [(item, type, truck)]
     held_pref: Vec<Vec<((u8, usize), i32)>>,
     trip_obs: Vec<i32>,
+    team: Vec<Option<usize>>,
+    tasks: Vec<Vec<u8>>,
     roll_switch: usize,
     size_obs: Vec<usize>,
     last_order_len: Vec<usize>,
@@ -1420,6 +1422,8 @@ impl Brain {
             plans: vec![],
             held_pref: vec![],
             trip_obs: vec![],
+            team: vec![],
+            tasks: vec![],
             roll_switch: 0,
             size_obs: vec![],
             last_order_len: vec![],
@@ -1452,6 +1456,8 @@ impl Brain {
         self.plans = vec![vec![]; nb];
         self.held_pref = vec![vec![]; nb];
         self.trip_obs = vec![];
+        self.team = vec![None; nb];
+        self.tasks = vec![vec![]; nb];
         self.size_obs = vec![];
         self.last_order_len = vec![];
         self.last_tstate = vec![];
@@ -2031,6 +2037,8 @@ impl Brain {
 
         let acts = if nb == 1 {
             self.solo_step(&p)
+        } else if tune_i("TEAMS", 0) > 0 && nb >= tune_i("TEAMS", 0) as usize {
+            self.teams(&p, t0)
         } else if nb <= *SHARED {
             self.shared_solo(&p, t0)
         } else if nb <= self.cfg.multi_solo {
@@ -2052,6 +2060,236 @@ impl Brain {
                 Action::Load => json!({"bot": id, "action": "load"}),
             }
         }).collect()
+    }
+
+    /// Order teams (from scratch, for big fleets): every visible order gets its own carriers,
+    /// each taking up to 3 of that order's items and nothing else, then waiting by the bay so
+    /// the truck loads as soon as it docks.
+    fn teams(&mut self, p: &Parsed, t0: Instant) -> Vec<Action> {
+        let nb = p.pos.len();
+        let ntr = p.need.len();
+        let horizon = self.cfg.horizon as i64;
+        if self.team.len() != nb {
+            self.team = vec![None; nb];
+            self.tasks = vec![vec![]; nb];
+        }
+        let st = self.store.as_ref().unwrap();
+        let mut left: Vec<TC> = p.need.iter().map(|n| n.unwrap_or([0; NT])).collect();
+        // 1. Carried items and pending tasks against each team's truck.
+        let mut held = vec![0i32; nb]; // committed carried items
+        for b in 0..nb {
+            if let Some(tr) = self.team[b] {
+                if p.need[tr].is_none() {
+                    self.team[b] = None;
+                    self.tasks[b].clear();
+                    continue;
+                }
+                for &ty in &p.inv_list[b] {
+                    if left[tr][ty as usize] > 0 {
+                        left[tr][ty as usize] -= 1;
+                        held[b] += 1;
+                    }
+                }
+            }
+        }
+        for b in 0..nb {
+            if self.team[b].is_none() && !p.inv_list[b].is_empty() {
+                // Free bot carrying something: join the earliest truck that wants most of it.
+                let mut best: Option<(i32, f64, usize)> = None;
+                for tr in 0..ntr {
+                    let mut l = left[tr];
+                    let mut n = 0;
+                    for &ty in &p.inv_list[b] {
+                        if l[ty as usize] > 0 {
+                            l[ty as usize] -= 1;
+                            n += 1;
+                        }
+                    }
+                    if n > 0 && best.map(|x| n > x.0 || (n == x.0 && p.ready[tr] < x.1)).unwrap_or(true) {
+                        best = Some((n, p.ready[tr], tr));
+                    }
+                }
+                if let Some((_, _, tr)) = best {
+                    self.team[b] = Some(tr);
+                    for &ty in &p.inv_list[b] {
+                        if left[tr][ty as usize] > 0 {
+                            left[tr][ty as usize] -= 1;
+                            held[b] += 1;
+                        }
+                    }
+                }
+            }
+        }
+        for b in 0..nb {
+            let Some(tr) = self.team[b] else { continue };
+            let mut keep = vec![];
+            for &ty in &self.tasks[b] {
+                if left[tr][ty as usize] > 0 {
+                    left[tr][ty as usize] -= 1;
+                    keep.push(ty);
+                }
+            }
+            self.tasks[b] = keep;
+            if held[b] == 0 && self.tasks[b].is_empty() {
+                self.team[b] = None;
+            }
+        }
+        // 2. New chunks: trucks by readiness; nearest suitable bot, nearest-neighbour tour.
+        let near_cell = |st: &Store, from: u16, ty: u8| -> (f64, u16, usize) {
+            let mut best = (INF, from, usize::MAX);
+            for &item in &st.items_by_type[ty as usize] {
+                for &c in &st.access[item] {
+                    let d = st.d(from, c);
+                    if d < best.0 {
+                        best = (d, c, item);
+                    }
+                }
+            }
+            best
+        };
+        let mut order_tr: Vec<usize> = (0..ntr).filter(|&t| p.need[t].is_some()).collect();
+        order_tr.sort_by(|a, b| p.ready[*a].partial_cmp(&p.ready[*b]).unwrap());
+        let chunk_max = tune_i("TEAM_CHUNK", 3) as usize;
+        for &tr in &order_tr {
+            loop {
+                let mut units: Vec<u8> = vec![];
+                for ty in 0..NT {
+                    for _ in 0..left[tr][ty].max(0) {
+                        units.push(ty as u8);
+                    }
+                }
+                if units.is_empty() {
+                    break;
+                }
+                // Candidate bots: free with room, or this truck's carriers with room and no tasks.
+                let mut best: Option<(f64, usize)> = None;
+                for b in 0..nb {
+                    let room = CAPACITY as usize - p.inv_list[b].len();
+                    let ok = room > 0 && self.tasks[b].is_empty() && (self.team[b].is_none() || self.team[b] == Some(tr));
+                    if !ok {
+                        continue;
+                    }
+                    let d = units.iter().map(|&ty| near_cell(st, p.pos[b], ty).0).fold(INF, f64::min);
+                    let d = d + if self.team[b].is_none() { 0.0 } else { tune_f("TEAM_TOPUP", 0.0) };
+                    if best.map(|x| d < x.0).unwrap_or(true) {
+                        best = Some((d, b));
+                    }
+                }
+                let Some((d, b)) = best else { break };
+                if d == INF {
+                    break;
+                }
+                let room = (CAPACITY as usize - p.inv_list[b].len()).min(chunk_max);
+                let mut cur = p.pos[b];
+                let mut got = vec![];
+                while got.len() < room && !units.is_empty() {
+                    let (k, (_, c, _)) = units.iter().enumerate().map(|(k, &ty)| (k, near_cell(st, cur, ty)))
+                        .min_by(|a, b2| a.1.0.partial_cmp(&b2.1.0).unwrap()).unwrap();
+                    let ty = units.remove(k);
+                    left[tr][ty as usize] -= 1;
+                    got.push(ty);
+                    cur = c;
+                }
+                self.team[b] = Some(tr);
+                self.tasks[b].extend(got);
+            }
+        }
+        // 3. Intents.
+        let mut intents = vec![Intent::Act(Action::Wait); nb];
+        for b in 0..nb {
+            let pb = p.pos[b];
+            if let Some(here) = st.here_truck(pb) {
+                if p.tstate[here] == "docked" {
+                    if let Some(nd) = p.need[here] {
+                        if p.inv_list[b].iter().any(|&ty| nd[ty as usize] > 0) {
+                            intents[b] = Intent::Act(Action::Load);
+                            continue;
+                        }
+                    }
+                }
+            }
+            if !self.tasks[b].is_empty() {
+                // Next pick: the task type with the nearest shelf.
+                let (k, (_, cell, _)) = self.tasks[b].iter().enumerate().map(|(k, &ty)| (k, near_cell(st, pb, ty)))
+                    .min_by(|a, b2| a.1.0.partial_cmp(&b2.1.0).unwrap()).unwrap();
+                let ty = self.tasks[b][k];
+                let adjacent = st.items_by_type[ty as usize].iter().copied().find(|&i| st.access[i].contains(&pb));
+                if let Some(it) = adjacent {
+                    intents[b] = Intent::Act(Action::Pick(it));
+                    self.tasks[b].remove(k);
+                } else {
+                    intents[b] = Intent::Go { goals: vec![cell], hold: 2, rank: 1 };
+                }
+                continue;
+            }
+            if let Some(tr) = self.team[b] {
+                let (dd, _) = st.d_load(pb, tr);
+                let r = p.ready[tr];
+                if st.load_cells[tr].contains(&pb) {
+                    intents[b] = Intent::Go { goals: vec![pb], hold: horizon + 2, rank: 0 };
+                } else if r - dd > self.cfg.stage_margin {
+                    let goals = if st.staging_mask[tr][pb as usize] { vec![pb] } else { st.staging[tr].clone() };
+                    intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 3 };
+                } else {
+                    let mut cells = st.load_cells[tr].clone();
+                    cells.sort();
+                    let hold = f64::max(2.0, r - dd + 2.0);
+                    intents[b] = Intent::Go { goals: cells, hold: hold as i64, rank: if r == 0.0 { 0 } else { 2 } };
+                }
+                continue;
+            }
+            intents[b] = Intent::Go { goals: self.park_goals(pb, self.cfg.central_park), hold: horizon + 2, rank: 4 };
+        }
+        // 4. Movement: same prioritized planning as the fleet planner.
+        let movers: Vec<usize> = (0..nb).filter(|&b| matches!(intents[b], Intent::Go { .. })).collect();
+        for &b in &movers {
+            if let Intent::Go { rank, .. } = intents[b] {
+                if rank <= 1 {
+                    self.starve[b] += 1;
+                }
+            }
+        }
+        let mut keyed: Vec<(f64, f64, usize)> = movers.iter().map(|&b| {
+            let Intent::Go { goals, rank, .. } = &intents[b] else { unreachable!() };
+            let jitter = if self.stuck[b] > 3 { self.rng.random() * 3.0 } else { 0.0 };
+            let togo = if *rank <= 1 { hget(&self.store.as_ref().unwrap().dist_to_set(goals), p.pos[b]).unwrap_or(INF) } else { 0.0 };
+            (*rank as f64 - (self.stuck[b].min(12) as f64) / 3.0 - self.starve[b] as f64 / 4.0 + jitter, togo, b)
+        }).collect();
+        keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.1.partial_cmp(&b.1).unwrap()).then(a.2.cmp(&b.2)));
+        let mut order: Vec<usize> = keyed.iter().map(|k| k.2).collect();
+        let mut acts = vec![];
+        for _ in 0..4 {
+            let (a, failed) = self.plan_moves(p, &intents, &order, t0);
+            acts = a;
+            match failed {
+                Some(f) if t0.elapsed().as_secs_f64() <= self.cfg.round_budget / 2.0 => {
+                    order.retain(|&x| x != f);
+                    order.insert(0, f);
+                }
+                _ => break,
+            }
+        }
+        let mut best_cost = self.plan_cost;
+        let tries = if !order.is_empty() { self.cfg.pp_tries } else { 0 };
+        for _ in 0..tries {
+            if t0.elapsed().as_secs_f64() > self.cfg.pp_budget {
+                break;
+            }
+            let mut alt = order.clone();
+            for _ in 0..std::cmp::max(1, alt.len() / 4) {
+                let i = self.rng.randrange(alt.len());
+                let j = (i as i64 - self.rng.randint(1, 3)).max(0) as usize;
+                let x = alt.remove(i);
+                alt.insert(j, x);
+            }
+            let (a2, f2) = self.plan_moves(p, &intents, &alt, t0);
+            if f2.is_none() && self.plan_cost < best_cost {
+                best_cost = self.plan_cost;
+                acts = a2;
+                order = alt;
+            }
+        }
+        acts
     }
 
     fn fleet(&mut self, p: &Parsed, t0: Instant) -> Vec<Action> {
