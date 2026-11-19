@@ -2345,8 +2345,9 @@ impl Brain {
                         }).collect();
                         tot += model.run(&p.pos, &inv0, &trucks0, c, first_len, replan, h, &mut rng, term);
                     }
-                    if tot > best.0 {
-                        best = (tot, ci);
+                    let margin = if ci == 0 { 0.0 } else { tune_f("ROLL_MARGIN", 0.0) * scen as f64 };
+                    if tot - margin > best.0 {
+                        best = (tot - margin, ci);
                     }
                 }
                 if best.1 != 0 {
