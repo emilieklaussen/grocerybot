@@ -624,6 +624,16 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   With few scenarios the max over candidates mostly picks noise; with a margin it rarely switches and is
   neutral. The abstract model is no better a judge than the analytic objective (it ignores traffic and
   knows no more about future orders), so it cannot rank nearby plans. Not shipped.
+- ❌ Nightmare from scratch: **order teams** (`GB_TEAMS=10`): each visible order gets its own carriers (≤ 3
+  items each, that order only), who then wait by the bay. 4 seeds: 557/608/559/572 vs 701/674/666/697
+  (**≈ −110**); seed 501: mean docked stay 35.7 rounds (fleet ≈ 19). Gathering an order with dedicated
+  carriers takes longer than the truck's trip; the fleet's nearest-bot split gathers far faster.
+- ❌ Nightmare delivery rules (16 seeds, latency 0.17, vs 688.8): `DEFER` 4 +0.2 ± 14.2, 10 −0.2 ± 17.8;
+  `DOCK_W` 0.5 −2.8 ± 12.3; `URGENT_DOCKED` (a carrier holding items for a docked truck may pick more for
+  that truck but nothing else before delivering) 647 vs 684 on 4 seeds (≈ −37).
+- Nightmare round classification (fleet, seed 501): 59% shortest-path moves, 19.8% waits, 9% detours, 3.9%
+  picks, 2.3% loads. Layout: every aisle opens onto the top row at a load cell (18 of the 28 top-row cells
+  are load cells), so bots standing at bays also block aisle exits and the only top corridor.
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):

@@ -554,6 +554,7 @@ static DEFER: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("DEF
 static CONG: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("CONG", 0.0));
 static CONG_OBJ: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("CONG_OBJ", 0.0));
 static DOCK_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("DOCK_W", 0.0));
+static URGENT_DOCKED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("URGENT_DOCKED", 0) == 1);
 static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
 
 impl<'a> Regret<'a> {
@@ -735,6 +736,8 @@ impl<'a> Regret<'a> {
         let last_load: i64 = stops.iter().enumerate().filter(|(_, s)| **s == Stop::L { tr }).map(|(i, _)| i as i64).max().unwrap_or(-1);
         let mut out = Vec::new();
         let min_q1 = match self.urgent[bid] {
+            // URGENT_DOCKED: picks for the urgent truck itself may still come before its load.
+            Some(u) if *URGENT_DOCKED && u as u8 == tr => 0,
             Some(u) => stops.iter().position(|s| *s == Stop::L { tr: u as u8 }).map(|i| i + 1).unwrap_or(0),
             None => 0,
         };
@@ -2375,6 +2378,11 @@ impl Brain {
         // Urgent carriers: holding items for a truck that is docked or due within URGENT_K rounds
         // of the bot's walk to it. They deliver first; no new pickups are planned before that load.
         let urgent: Vec<Option<usize>> = (0..nb).map(|b| {
+            if *URGENT_DOCKED {
+                // The nearest docked truck this bot carries items for.
+                return (0..ntr).filter(|&t| held[b][t] > 0 && p.ready[t] == 0.0).map(|t| (st.d_load(p.pos[b], t).0, t))
+                    .min_by(|a, b2| a.0.partial_cmp(&b2.0).unwrap()).map(|x| x.1);
+            }
             if self.cfg.urgent_k < 0.0 {
                 return None;
             }
@@ -2445,8 +2453,24 @@ impl Brain {
                 }
                 if let Some(u) = urgent[b] {
                     if let Some(i) = kept.iter().position(|s| *s == Stop::L { tr: u as u8 }) {
-                        let l = kept.remove(i);
-                        kept.insert(0, l);
+                        if *URGENT_DOCKED {
+                            // Other trucks' picks before the urgent load move after it.
+                            let (mut head, mut moved) = (vec![], vec![]);
+                            for (k, st_) in kept[..i].iter().enumerate() {
+                                let _ = k;
+                                match st_ {
+                                    Stop::P { tr, .. } if *tr as usize != u => moved.push(*st_),
+                                    _ => head.push(*st_),
+                                }
+                            }
+                            head.push(kept[i]);
+                            head.extend(moved);
+                            head.extend(kept[i + 1..].iter().copied());
+                            kept = head;
+                        } else {
+                            let l = kept.remove(i);
+                            kept.insert(0, l);
+                        }
                     }
                 }
                 let mut stops = kept.clone();
