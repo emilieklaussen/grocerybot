@@ -1153,6 +1153,185 @@ impl Solo {
     }
 }
 
+/// Receding-horizon beam search for one bot (Easy): time-synchronous over stops (pick a type at
+/// a shelf-side cell, or load at a truck), every truck's visible order, truck returns; keeps the
+/// best `k` states per round by points + w_inv x useful carried items, `h` rounds ahead.
+#[derive(Clone)]
+struct BState {
+    pos: u16,
+    inv: [u8; 3],
+    n: usize,
+    back: Vec<i32>,
+    need: Vec<Option<Vec<i16>>>,
+    pts: i32,
+    first: Option<SStop>,
+}
+
+impl Solo {
+    #[allow(clippy::too_many_arguments)]
+    fn beam(&self, st: &Store, pos: u16, inv: &[u8], back: &[i32], need: &[Option<Vec<i16>>], ntypes: usize,
+            h: i32, k: usize, w_inv: f64, trip: i32) -> Option<SStop> {
+        let ntr = back.len();
+        let useful = |s: &BState| -> f64 {
+            let mut u = 0.0;
+            for i in 0..s.n {
+                let ty = s.inv[i] as usize;
+                if s.need.iter().any(|nd| nd.as_ref().map(|v| v[ty] > 0).unwrap_or(false)) {
+                    u += 1.0;
+                }
+            }
+            u
+        };
+        let key = |s: &BState| -> Vec<i32> {
+            let mut v = vec![s.pos as i32, s.inv[0] as i32, s.inv[1] as i32, s.inv[2] as i32];
+            for t in 0..s.back.len() {
+                v.push(s.back[t]);
+                match &s.need[t] {
+                    None => v.push(-1),
+                    Some(nd) => v.extend(nd.iter().map(|&x| x as i32)),
+                }
+            }
+            v
+        };
+        let mut inv0 = [255u8; 3];
+        let mut sorted: Vec<u8> = inv.to_vec();
+        sorted.sort();
+        for (i, &x) in sorted.iter().enumerate().take(3) {
+            inv0[i] = x;
+        }
+        let start = BState { pos, inv: inv0, n: sorted.len().min(3), back: back.to_vec(), need: need.to_vec(), pts: 0, first: None };
+        let hu = h.max(1) as usize;
+        let mut buckets: Vec<HashMap<Vec<i32>, BState>> = (0..hu + 2).map(|_| HashMap::new()).collect();
+        buckets[0].insert(key(&start), start);
+        let mut best: (f64, Option<SStop>) = (f64::NEG_INFINITY, None);
+        for t in 0..=hu {
+            let mut items: Vec<BState> = std::mem::take(&mut buckets[t]).into_values().collect();
+            if items.is_empty() {
+                continue;
+            }
+            items.sort_by(|a, b| {
+                let ka = a.pts as f64 + w_inv * useful(a);
+                let kb = b.pts as f64 + w_inv * useful(b);
+                kb.partial_cmp(&ka).unwrap()
+            });
+            items.truncate(k);
+            for s in items {
+                let sc = s.pts as f64 + w_inv * useful(&s);
+                if s.first.is_some() && sc > best.0 {
+                    best = (sc, s.first);
+                }
+                let tt = t as i32;
+                // Loads.
+                for tr in 0..ntr {
+                    let Some(nd) = &s.need[tr] else { continue };
+                    let mut hit = vec![0i16; ntypes];
+                    let mut cnt = [0i16; 64];
+                    for i in 0..s.n {
+                        cnt[s.inv[i] as usize] += 1;
+                    }
+                    let mut nhit = 0;
+                    for ty in 0..ntypes {
+                        hit[ty] = cnt[ty].min(nd[ty]).max(0);
+                        nhit += hit[ty];
+                    }
+                    if nhit == 0 {
+                        continue;
+                    }
+                    for &lc in &st.load_cells[tr] {
+                        let d = st.d(s.pos, lc);
+                        if d >= INF {
+                            continue;
+                        }
+                        let ta = f64::max(tt as f64 + d, s.back[tr] as f64) as i32;
+                        if ta > h {
+                            continue;
+                        }
+                        let mut ns = s.clone();
+                        ns.pos = lc;
+                        let mut left_n: Vec<i16> = nd.clone();
+                        let mut rem: Vec<u8> = vec![];
+                        let mut h2 = hit.clone();
+                        for i in 0..s.n {
+                            let ty = s.inv[i] as usize;
+                            if h2[ty] > 0 {
+                                h2[ty] -= 1;
+                                left_n[ty] -= 1;
+                            } else {
+                                rem.push(s.inv[i]);
+                            }
+                        }
+                        ns.inv = [255; 3];
+                        for (i, &x) in rem.iter().enumerate() {
+                            ns.inv[i] = x;
+                        }
+                        ns.n = rem.len();
+                        let mut gain = nhit as i32;
+                        if left_n.iter().all(|&x| x <= 0) {
+                            gain += 5;
+                            ns.need[tr] = None;
+                            ns.back[tr] = ta + trip;
+                        } else {
+                            ns.need[tr] = Some(left_n);
+                        }
+                        ns.pts += gain;
+                        if ns.first.is_none() {
+                            ns.first = Some(SStop::L { tr, cell: lc });
+                        }
+                        let nb = (ta + 1) as usize;
+                        if nb < buckets.len() {
+                            let kk = key(&ns);
+                            buckets[nb].entry(kk).or_insert(ns);
+                        }
+                    }
+                }
+                // Picks.
+                if s.n < 3 {
+                    let mut cnt = [0i16; 64];
+                    for i in 0..s.n {
+                        cnt[s.inv[i] as usize] += 1;
+                    }
+                    for ty in 0..ntypes {
+                        let want: i16 = s.need.iter().map(|nd| nd.as_ref().map(|v| v[ty].max(0)).unwrap_or(0)).sum::<i16>() - cnt[ty];
+                        if want <= 0 {
+                            continue;
+                        }
+                        for &c in &self.type_cells[ty] {
+                            let d = st.d(s.pos, c);
+                            if d >= INF {
+                                continue;
+                            }
+                            let tp = tt + d as i32;
+                            if tp > h {
+                                continue;
+                            }
+                            let mut ns = s.clone();
+                            ns.pos = c;
+                            let mut v: Vec<u8> = ns.inv[..ns.n].to_vec();
+                            v.push(ty as u8);
+                            v.sort();
+                            ns.inv = [255; 3];
+                            for (i, &x) in v.iter().enumerate() {
+                                ns.inv[i] = x;
+                            }
+                            ns.n = v.len();
+                            if ns.first.is_none() {
+                                let item = self.reach_item[&(c, ty as u8)];
+                                ns.first = Some(SStop::P { item, cell: c });
+                            }
+                            let nb = (tp + 1) as usize;
+                            if nb < buckets.len() {
+                                let kk = key(&ns);
+                                buckets[nb].entry(kk).or_insert(ns);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        best.1
+    }
+}
+
 static SHARED: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("SHARED", 0) as usize);
 static SHARED_CELLS: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("SHARED_CELLS", 3) as usize);
 static SHARED_BONUS: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("SHARED_BONUS", 5.0));
@@ -1755,7 +1934,17 @@ impl Brain {
                 }
             }
         }
-        let stop = self.solo.as_ref().unwrap().plan(st, pb, &inv, &need, &p.ready);
+        let stop = if tune_i("BEAM", 0) == 1 {
+            let ntypes = st.items_by_type.len().min(NT).min(64);
+            let ntr = p.need.len();
+            let back: Vec<i32> = (0..ntr).map(|t| if p.need[t].is_some() { p.ready[t] as i32 } else { p.rub[t] as i32 }).collect();
+            let needv: Vec<Option<Vec<i16>>> = (0..ntr).map(|t| p.need[t].map(|c| c[..ntypes].to_vec())).collect();
+            let h = tune_i("BEAM_H", 60).min((p.max_rounds - 1 - p.round).max(1)) as i32;
+            self.solo.as_ref().unwrap().beam(st, pb, &p.inv_list[0], &back, &needv, ntypes, h,
+                tune_i("BEAM_K", 300) as usize, tune_f("BEAM_W", 0.9), tune_i("BEAM_TRIP", 11) as i32)
+        } else {
+            self.solo.as_ref().unwrap().plan(st, pb, &inv, &need, &p.ready)
+        };
         let goal: Vec<u16> = match stop {
             None => {
                 if st.parking_mask[pb as usize] { vec![pb] } else { st.parking.clone() }
@@ -2190,7 +2379,15 @@ impl Brain {
                 if d == INF {
                     break;
                 }
-                let room = (CAPACITY as usize - p.inv_list[b].len()).min(chunk_max);
+                let mut room = (CAPACITY as usize - p.inv_list[b].len()).min(chunk_max);
+                if tune_i("TEAM_V2", 0) == 1 {
+                    // At most 3 carriers per order (one per load cell): chunks of ceil(n/slots).
+                    let carriers = (0..nb).filter(|&x| self.team[x] == Some(tr)).count();
+                    let slots = 3usize.saturating_sub(carriers).max(1);
+                    let total = units.len();
+                    room = room.max(1).min(((total + slots - 1) / slots).max(1)).max(if total >= 2 * slots { 2 } else { 1 });
+                    room = room.min(CAPACITY as usize - p.inv_list[b].len());
+                }
                 let mut cur = p.pos[b];
                 let mut got = vec![];
                 while got.len() < room && !units.is_empty() {
@@ -2221,8 +2418,12 @@ impl Brain {
             }
             if !self.tasks[b].is_empty() {
                 // Next pick: the task type with the nearest shelf.
-                let (k, (_, cell, _)) = self.tasks[b].iter().enumerate().map(|(k, &ty)| (k, near_cell(st, pb, ty)))
-                    .min_by(|a, b2| a.1.0.partial_cmp(&b2.1.0).unwrap()).unwrap();
+                let (k, (_, cell, _)) = if tune_i("TEAM_V2", 0) == 1 {
+                    (0, near_cell(st, pb, self.tasks[b][0]))
+                } else {
+                    self.tasks[b].iter().enumerate().map(|(k, &ty)| (k, near_cell(st, pb, ty)))
+                        .min_by(|a, b2| a.1.0.partial_cmp(&b2.1.0).unwrap()).unwrap()
+                };
                 let ty = self.tasks[b][k];
                 let adjacent = st.items_by_type[ty as usize].iter().copied().find(|&i| st.access[i].contains(&pb));
                 if let Some(it) = adjacent {
@@ -2236,6 +2437,16 @@ impl Brain {
             if let Some(tr) = self.team[b] {
                 let (dd, _) = st.d_load(pb, tr);
                 let r = p.ready[tr];
+                if tune_i("TEAM_V2", 0) == 1 {
+                    // Each carrier waits on its own load cell (team members take cells in bot order).
+                    let mut cells = st.load_cells[tr].clone();
+                    cells.sort();
+                    let mates: Vec<usize> = (0..nb).filter(|&x| self.team[x] == Some(tr) && self.tasks[x].is_empty()).collect();
+                    let k = mates.iter().position(|&x| x == b).unwrap_or(0);
+                    let goal = if cells.contains(&pb) { pb } else { cells[k % cells.len()] };
+                    intents[b] = Intent::Go { goals: vec![goal], hold: horizon + 2, rank: if r == 0.0 { 0 } else { 2 } };
+                    continue;
+                }
                 if st.load_cells[tr].contains(&pb) {
                     intents[b] = Intent::Go { goals: vec![pb], hold: horizon + 2, rank: 0 };
                 } else if r - dd > self.cfg.stage_margin {
