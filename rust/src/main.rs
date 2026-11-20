@@ -1934,7 +1934,7 @@ impl Brain {
                 }
             }
         }
-        let stop = if tune_i("BEAM", 0) == 1 {
+        let stop = if tune_i("BEAM", 1) == 1 {
             let ntypes = st.items_by_type.len().min(NT).min(64);
             let ntr = p.need.len();
             let back: Vec<i32> = (0..ntr).map(|t| if p.need[t].is_some() { p.ready[t] as i32 } else { p.rub[t] as i32 }).collect();

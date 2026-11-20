@@ -670,8 +670,22 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
     truck's last planned arrival is ≥ N rounds late, an idle empty bot fetches one of the last carrier's
     types in parallel; whichever bot is nearer the bay takes the commitment, the spare stays for later
     orders. 4 seeds: N=6 662.5, N=12 690.8 (vs 684.5); 16 seeds: N=12 −2.4 ± 15.2, N=18 −3.9 ± 13.4.
-  - Reminder (see 2026-10-29): the leaderboard's #1 per-store scores most likely come from the earlier
-    drop-off-zone ruleset, so the gap to #1 is not a reliable target for the truck game.
+  - (Retracted: the leaderboard top scores are from the current game — a newcomer reached #4.)
+- Live leaderboard (`grocerybot leaderboard --store …`, 2026-11-20): top-12 per store Easy 214–218, Medium
+  332–348, Hard 350–357, Expert 379–394, Nightmare 1007–1036 — a tight cluster, so a known approach
+  reaches these. Real ranked games match our simulator: trips (incl. leave/arrive) Easy 8–12, Medium/Hard
+  9–15, Expert 14–22, Nightmare 17–27; order sizes 3–4 / 3–5 / 3–5 / 4–6 / 4–7.
+- **Easy upper bound (offline beam over stops, every truck's visible order and trip known):** fixed-future
+  seeds 1–4: 197 / 205 / 206 / 207 vs our bot 162 / 194 / 181 / 182 (+24). The plan replays exactly in the
+  engine. A live receding-horizon beam (60 rounds, 300 states, no foreknowledge) re-planned every round:
+  180 / 189 / 197 / 197 (+11). Re-planning only after each stop loses this (172…189): one round of not
+  knowing a leaving truck's next order locks in a bad stop.
+- ✅ **Rust beam planner for Easy** (`GB_BEAM`, now default for one bot; time-synchronous beam over
+  stops: pick a type at a shelf-side cell / load at a truck, keep the best 300 states per round by
+  points + 0.9 × useful carried items, 60 rounds ahead, a completed truck returns after 11 rounds with an
+  unknown order): vs Python planner, seeds 501–532 **+5.7 ± 3.8**; fresh seeds 601–632 **+2.9 ± 2.6**.
+  K 1000: +4.3; K 1000, H 100: +3.7; K 150: +4.7; weight 0.5: +4.2; 1.5: +2.7. Worst reply 139 ms, a game
+  ~9 s. `play.py` now runs Rust for every store (bot.py only as a fallback).
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):

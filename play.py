@@ -1,7 +1,8 @@
 """Launcher: picks the bot per store from the first game_state.
 
-Medium, Hard, Expert and Nightmare (2+ bots) run the Rust fleet planner with randomized priority orders
-(Medium also plans two trips per bot); Easy (one bot) runs bot.py (see NOTES.md).
+Every store runs the Rust bot: Easy (one bot) uses a receding-horizon beam search over stops;
+Medium to Nightmare use the fleet planner with randomized priority orders (Medium plans two trips
+per bot). bot.py is the fallback if the Rust binary is missing (see NOTES.md).
 Answers hello itself, then relays the protocol to the chosen child process.
 """
 
@@ -13,7 +14,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUST = os.path.join(HERE, "rust", "target", "release", "grocerybot")
 PYTHON = [sys.executable, "-u", os.path.join(HERE, "bot.py")]
-RUST_MIN_BOTS = 2
+RUST_MIN_BOTS = 1
 
 
 def main() -> None:
