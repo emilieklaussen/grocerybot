@@ -121,7 +121,7 @@ class Engine:
                     continue
                 if nxt in self.walls or nxt in self.shelves:
                     continue
-                if occupied[nxt] and nxt != self.spawn:
+                if occupied[nxt] and nxt != self.spawn and not os.environ.get("SIM_NOCOLL") and not (os.environ.get("SIM_NOCOLL_ROW") and nxt[1] == 1):
                     continue
                 occupied[pos] -= 1
                 occupied[nxt] += 1

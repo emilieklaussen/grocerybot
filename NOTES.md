@@ -702,6 +702,23 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   first stop per bot executed, movement by the usual planner): 4 seeds ~200 (after fixing lost same-round
   states, a per-round work cap, and waiting bots staying put) vs 248 for the fleet planner. Collisions,
   plan flip-flopping and the crude ranking make it much worse online. Not shipped.
+- Offline Medium plan vs ours (seed 1, same fixed future): offline 265 — 122 picks (27 at bay cells), 64
+  loads, 1.88 items/load, 1.84 trucks per trip, 19 trips (bots almost never empty their hands); ours 254 —
+  117 picks (24), 68 loads, 1.68, 1.56, 41 trips. No big structural difference.
+- **Traffic is the big lever on the big stores.** Collisions off in both the engine (`SIM_NOCOLL=1` in
+  tools/sim.py) and our planner (`GB_NORES=1`): Medium **+27.4 ± 5.2** (16 seeds), Expert **+32.1 ± 13.0**
+  (8), Nightmare **+153** (4, noisy). Engine-only (planner still avoids others): Medium −0.7, Nightmare
+  −23 — the loss is the cost of avoiding each other. **Bay row only** (`SIM_NOCOLL_ROW=1 GB_NORES_ROW=1`):
+  Nightmare **+190.8 ± 19.6** (684 → 875), Medium +5.9 ± 15.3. On Nightmare ~4.7 bots stand on the
+  bay row at any time; 78% of their bay-row rounds are moves along it (18 of its 28 cells are load cells,
+  so a loading or waiting bot blocks through traffic).
+- What blocks bots that make no progress (Nightmare seed 501, 3184 bot-rounds): empty idle bots waiting
+  with a free path 44% (not traffic), moves away from the next stop 26%, blocked by a moving bot 13%,
+  blocked by a stationary bot 9%, waiting at the bay for the truck 5%.
+- ❌ Simple bay-row rules (Nightmare, 4 seeds, vs 684.5): `ACTIVE` 16 / 13: 682 / 619; one-way eastbound
+  bay row `ONEWAY` 4 / 20: 671 / 648; one truck per trip `ONE_TRUCK`: 682 (NEAREST 20: 664); +`ROW_TAX` 3 / 8:
+  640 / 614. The assignment's distance model does not know these rules, and detours via the cross row are
+  long. The gain needs better conflict resolution on the bay row, not route bans.
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):

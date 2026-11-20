@@ -468,16 +468,17 @@ struct Res {
     tmax: usize,
     occ: Vec<i32>,
     enter: Vec<i32>,
+    row1: Vec<bool>,
 }
 
 impl Res {
     fn new(spawn: Option<u16>, n: usize, horizon: i32) -> Res {
         let tmax = horizon as usize + 3;
-        Res { spawn, n, tmax, occ: vec![-1; tmax * n], enter: vec![-1; tmax * n] }
+        Res { spawn, n, tmax, occ: vec![-1; tmax * n], enter: vec![-1; tmax * n], row1: vec![] }
     }
     #[inline]
     fn can_be(&self, me: i32, c: u16, t: usize) -> bool {
-        if Some(c) == self.spawn || t >= self.tmax {
+        if Some(c) == self.spawn || t >= self.tmax || *NORES || (*NORES_ROW && self.row1[c as usize]) {
             return true;
         }
         let o = self.occ[t * self.n + c as usize];
@@ -489,7 +490,7 @@ impl Res {
     }
     #[inline]
     fn can_arrive(&self, me: i32, nc: u16, t: usize) -> bool {
-        if Some(nc) == self.spawn {
+        if Some(nc) == self.spawn || *NORES || (*NORES_ROW && self.row1[nc as usize]) {
             return true;
         }
         let o = self.occ[(t - 1) * self.n + nc as usize];
@@ -556,6 +557,10 @@ static CONG_OBJ: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("
 static DOCK_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("DOCK_W", 0.0));
 static URGENT_DOCKED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("URGENT_DOCKED", 0) == 1);
 static IDLE_BONUS: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("IDLE_BONUS", 0.0));
+static NORES: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("NORES", 0) == 1); // test only: ignore other bots
+static NORES_ROW: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("NORES_ROW", 0) == 1); // test only
+static ONEWAY: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("ONEWAY", 0.0));
+static ONE_TRUCK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("ONE_TRUCK", 0) == 1);
 static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
 
 impl<'a> Regret<'a> {
@@ -799,6 +804,14 @@ impl<'a> Regret<'a> {
         let mut best: (f64, Option<usize>, Vec<Stop>) = (INF, None, vec![]);
         let mut second: (f64, Option<usize>) = (INF, None);
         for &bid in cands.iter().take(*NEAREST) {
+            if *ONE_TRUCK {
+                // One truck per trip: skip bots already carrying or routed for another truck.
+                let other = (0..MAXTR).any(|t| t != unit.0 as usize && self.held[bid][t] > 0)
+                    || self.routes[bid].iter().any(|s| matches!(s, Stop::L { tr } if *tr != unit.0));
+                if other {
+                    continue;
+                }
+            }
             let mut mine: (f64, Option<Vec<Stop>>) = (INF, None);
             for new in self.insertions(bid, unit) {
                 let away = if self.home[bid] != unit.0 as usize { self.truck_w } else { 0.0 };
@@ -2028,6 +2041,10 @@ impl Brain {
                 let mut cost = if nc == c { 1.0 + 0.02 * (horizon - t) as f64 } else { 1.0 };
                 if st.load_row[nc as usize] && !goal_mask[nc as usize] {
                     cost += self.cfg.row_tax; // keep through-traffic off the bay row
+                    // ONEWAY: the bay row is eastbound; a westward step costs extra (except onto a goal).
+                    if *ONEWAY > 0.0 && st.load_row[c as usize] && nc + 1 == c {
+                        cost += *ONEWAY;
+                    }
                 }
                 if nc != c {
                     if !res.can_arrive(me, nc, nt as usize) {
@@ -2072,6 +2089,9 @@ impl Brain {
         };
         let nb = p.pos.len();
         let mut res = Res::new(spawn, n, horizon);
+        if *NORES_ROW {
+            res.row1 = self.store.as_ref().unwrap().load_row.clone();
+        }
         for b in 0..nb {
             res.occ[p.pos[b] as usize] = b as i32;
         }
