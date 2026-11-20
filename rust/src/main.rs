@@ -1381,6 +1381,7 @@ struct Brain {
     plans: Vec<Vec<(usize, u8, usize)>>, // bot -> [(item, type, truck)]
     held_pref: Vec<Vec<((u8, usize), i32)>>,
     trip_obs: Vec<i32>,
+    dup: Vec<Option<(usize, u8)>>,
     team: Vec<Option<usize>>,
     tasks: Vec<Vec<u8>>,
     roll_switch: usize,
@@ -1430,6 +1431,7 @@ impl Brain {
             plans: vec![],
             held_pref: vec![],
             trip_obs: vec![],
+            dup: vec![],
             team: vec![],
             tasks: vec![],
             roll_switch: 0,
@@ -1464,6 +1466,7 @@ impl Brain {
         self.plans = vec![vec![]; nb];
         self.held_pref = vec![vec![]; nb];
         self.trip_obs = vec![];
+        self.dup = vec![None; nb];
         self.team = vec![None; nb];
         self.tasks = vec![vec![]; nb];
         self.size_obs = vec![];
@@ -2371,6 +2374,30 @@ impl Brain {
             held[b][tr] += 1;
             add(&mut commit[b], (ty, tr), 1);
         }
+        // DUP: a duplicate carrier holding the type takes the commitment when it is nearer the bay.
+        if self.dup.len() != nb {
+            self.dup = vec![None; nb];
+        }
+        for b in 0..nb {
+            let Some((tr, ty)) = self.dup[b] else { continue };
+            if !p.inv_list[b].contains(&ty) {
+                continue;
+            }
+            if commit[b].iter().any(|e| e.0 == (ty, tr) && e.1 > 0) {
+                continue;
+            }
+            let my = st.d_load(p.pos[b], tr).0;
+            let other = (0..nb).filter(|&o| o != b && commit[o].iter().any(|e| e.0 == (ty, tr) && e.1 > 0))
+                .min_by(|&x, &y| st.d_load(p.pos[x], tr).0.partial_cmp(&st.d_load(p.pos[y], tr).0).unwrap());
+            if let Some(o) = other {
+                if my < st.d_load(p.pos[o], tr).0 {
+                    add(&mut commit[o], (ty, tr), -1);
+                    held[o][tr] -= 1;
+                    add(&mut commit[b], (ty, tr), 1);
+                    held[b][tr] += 1;
+                }
+            }
+        }
         self.held_pref = commit;
 
         // 2. Regret-insertion assignment (+ LNS), warm-started from last round's routes.
@@ -2640,6 +2667,106 @@ impl Brain {
             ra.routes
         };
         self.routes = new_routes;
+        if tune_f("DUP_LATE", 0.0) > 0.0 {
+            let st = self.store.as_ref().unwrap();
+            let late = tune_f("DUP_LATE", 0.0);
+            let gain = tune_f("DUP_GAIN", 3.0);
+            let horizon_ready = tune_f("DUP_READY", 3.0);
+            // Planned arrival per bot at each truck (route model: walk, wait for the truck, load).
+            let arrivals = |pos: u16, stops: &[Stop]| -> Arr {
+                let mut t = 0.0;
+                let mut cur = pos;
+                let mut arr = [-1.0; MAXTR];
+                for s in stops {
+                    match *s {
+                        Stop::P { cell, .. } => {
+                            t += st.d(cur, cell) + 1.0;
+                            cur = cell;
+                        }
+                        Stop::L { tr } => {
+                            let (dd, lc) = st.d_load(cur, tr as usize);
+                            t = f64::max(t + dd, p.ready[tr as usize]) + 1.0;
+                            if let Some(lc) = lc {
+                                cur = lc;
+                            }
+                            arr[tr as usize] = t;
+                        }
+                    }
+                }
+                arr
+            };
+            let arr: Vec<Arr> = (0..nb).map(|b| arrivals(p.pos[b], &self.routes[b])).collect();
+            // Drop finished duplicates (the truck no longer needs the type).
+            for b in 0..nb {
+                if let Some((tr, ty)) = self.dup[b] {
+                    let needed = p.need[tr].map(|n| n[ty as usize] > 0).unwrap_or(false);
+                    if !needed {
+                        self.dup[b] = None;
+                    }
+                }
+            }
+            for tr in 0..ntr {
+                let Some(nd) = p.need[tr] else { continue };
+                if p.ready[tr] > horizon_ready {
+                    continue;
+                }
+                if (0..nb).any(|b| matches!(self.dup[b], Some((t, _)) if t == tr)) {
+                    continue;
+                }
+                let Some((last, m)) = (0..nb).filter(|&b| arr[b][tr] >= 0.0).map(|b| (b, arr[b][tr]))
+                    .max_by(|a, b2| a.1.partial_cmp(&b2.1).unwrap()) else { continue };
+                if m - p.ready[tr] < late {
+                    continue;
+                }
+                // Types the last carrier brings to this truck.
+                let mut tys: Vec<u8> = self.held_pref[last].iter().filter(|e| e.0.1 == tr && e.1 > 0).map(|e| e.0.0).collect();
+                tys.extend(self.routes[last].iter().filter_map(|s| match *s { Stop::P { typ, tr: t, .. } if t as usize == tr => Some(typ), _ => None }));
+                let mut best: Option<(f64, usize, u8, usize, u16)> = None;
+                for &ty in &tys {
+                    if nd[ty as usize] <= 0 {
+                        continue;
+                    }
+                    for b in 0..nb {
+                        if !self.routes[b].is_empty() || !p.inv_list[b].is_empty() || self.dup[b].is_some() {
+                            continue;
+                        }
+                        for &item in &st.items_by_type[ty as usize] {
+                            for &c in &st.access[item] {
+                                let eta = st.d(p.pos[b], c) + 1.0 + st.d_load(c, tr).0 + 1.0;
+                                if best.map(|x| eta < x.0).unwrap_or(true) {
+                                    best = Some((eta, b, ty, item, c));
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some((eta, b, ty, item, c)) = best {
+                    if eta + gain < m {
+                        self.dup[b] = Some((tr, ty));
+                        self.routes[b] = vec![Stop::P { typ: ty, tr: tr as u8, item: item as u16, cell: c }, Stop::L { tr: tr as u8 }];
+                    }
+                }
+            }
+            // Keep each duplicate's pick on its route until it holds the item.
+            for b in 0..nb {
+                if let Some((tr, ty)) = self.dup[b] {
+                    if !p.inv_list[b].contains(&ty) && !self.routes[b].iter().any(|s| matches!(s, Stop::P { typ, .. } if *typ == ty)) {
+                        let mut best: Option<(f64, usize, u16)> = None;
+                        for &item in &st.items_by_type[ty as usize] {
+                            for &c in &st.access[item] {
+                                let d = st.d(p.pos[b], c);
+                                if best.map(|x| d < x.0).unwrap_or(true) {
+                                    best = Some((d, item, c));
+                                }
+                            }
+                        }
+                        if let Some((_, item, c)) = best {
+                            self.routes[b] = vec![Stop::P { typ: ty, tr: tr as u8, item: item as u16, cell: c }, Stop::L { tr: tr as u8 }];
+                        }
+                    }
+                }
+            }
+        }
         self.plans = self.routes.iter().map(|r| r.iter().filter_map(|s| match *s {
             Stop::P { typ, tr, item, .. } => Some((item as usize, typ, tr as usize)),
             _ => None,
