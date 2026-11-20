@@ -555,6 +555,7 @@ static CONG: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("CONG
 static CONG_OBJ: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("CONG_OBJ", 0.0));
 static DOCK_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("DOCK_W", 0.0));
 static URGENT_DOCKED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("URGENT_DOCKED", 0) == 1);
+static IDLE_BONUS: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("IDLE_BONUS", 0.0));
 static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
 
 impl<'a> Regret<'a> {
@@ -802,6 +803,10 @@ impl<'a> Regret<'a> {
             for new in self.insertions(bid, unit) {
                 let away = if self.home[bid] != unit.0 as usize { self.truck_w } else { 0.0 };
                 let mut d = self.objective_delta(bid, &new) + away;
+                if *IDLE_BONUS > 0.0 && d < INF && self.routes[bid].is_empty() && self.base_load[bid] == 0 {
+                    // IDLE_BONUS: prefer bots with nothing to do over detours by busy carriers.
+                    d -= *IDLE_BONUS;
+                }
                 if *CONG_OBJ > 0.0 && d < INF {
                     if let Some(Stop::P { cell, .. }) = new.iter().find(|s| matches!(s, Stop::P { tr, typ: ty, .. } if *tr == unit.0 && *ty == unit.1) && !self.routes[bid].contains(s)) {
                         d += *CONG_OBJ * self.congestion(bid, *cell);
