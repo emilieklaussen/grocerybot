@@ -1341,6 +1341,223 @@ impl Solo {
     }
 }
 
+/// Joint event-driven beam for small fleets (JBEAM): the bot that is free earliest picks its next
+/// stop (pick a wanted type, load at a truck, or wait a round); collisions are ignored in the search
+/// and handled by the movement planner. Returns each bot's first stop in the best plan.
+#[derive(Clone)]
+struct JBot {
+    pos: u16,
+    free: i32,
+    inv: [u8; 3],
+    n: usize,
+}
+#[derive(Clone)]
+struct JState {
+    bots: Vec<JBot>,
+    back: Vec<i32>,
+    need: Vec<Option<Vec<i16>>>,
+    pts: i32,
+    first: Vec<Option<SStop>>,
+}
+
+impl Solo {
+    #[allow(clippy::too_many_arguments)]
+    fn jbeam(&self, st: &Store, bots: Vec<JBot>, back: &[i32], need: &[Option<Vec<i16>>], ntypes: usize, h: i32, k: usize,
+             w_inv: f64, lam: f64, trip: i32, deadline: Instant) -> Vec<Option<SStop>> {
+        let nb = bots.len();
+        let ntr = back.len();
+        let score = |s: &JState| -> f64 {
+            let mut u = 0.0;
+            let mut tmin = i32::MAX;
+            let mut tsum = 0;
+            for b in &s.bots {
+                tmin = tmin.min(b.free);
+                tsum += b.free;
+                for i in 0..b.n {
+                    let ty = b.inv[i] as usize;
+                    if s.need.iter().any(|nd| nd.as_ref().map(|v| v[ty] > 0).unwrap_or(false)) {
+                        u += 1.0;
+                    }
+                }
+            }
+            s.pts as f64 + w_inv * u - lam * (tsum - tmin * s.bots.len() as i32) as f64
+        };
+        let key = |s: &JState| -> Vec<i32> {
+            let mut v = vec![];
+            for b in &s.bots {
+                v.push(b.pos as i32);
+                v.push(b.free);
+                v.extend(b.inv.iter().map(|&x| x as i32));
+            }
+            for t in 0..s.back.len() {
+                v.push(s.back[t]);
+                match &s.need[t] {
+                    None => v.push(-1),
+                    Some(nd) => v.extend(nd.iter().map(|&x| x as i32)),
+                }
+            }
+            v.push(s.pts);
+            v
+        };
+        let start = JState { bots, back: back.to_vec(), need: need.to_vec(), pts: 0, first: vec![None; nb] };
+        let hu = h.max(1) as usize;
+        let mut buckets: Vec<HashMap<Vec<i32>, JState>> = (0..hu + 2).map(|_| HashMap::new()).collect();
+        buckets[0].insert(key(&start), start);
+        let mut best: (f64, Vec<Option<SStop>>) = (f64::NEG_INFINITY, vec![None; nb]);
+        let mut t = 0usize;
+        let (mut cur_t, mut done_t) = (usize::MAX, 0usize);
+        while t <= hu {
+            if buckets[t].is_empty() || Instant::now() >= deadline {
+                t += 1;
+                if Instant::now() >= deadline {
+                    break;
+                }
+                continue;
+            }
+            let mut items: Vec<(f64, JState)> = std::mem::take(&mut buckets[t]).into_values().map(|s| (score(&s), s)).collect();
+            items.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+            if t != cur_t {
+                cur_t = t;
+                done_t = 0;
+            }
+            items.truncate(k.saturating_sub(done_t));
+            done_t += items.len();
+            if items.is_empty() {
+                buckets[t].clear();
+            }
+            for (sc, s) in items {
+                if sc > best.0 && s.first.iter().any(|f| f.is_some()) {
+                    best = (sc, s.first.clone());
+                }
+                let b = (0..nb).min_by_key(|&i| (s.bots[i].free, i)).unwrap();
+                let tt = s.bots[b].free;
+                let push = |ns: JState, buckets: &mut Vec<HashMap<Vec<i32>, JState>>| {
+                    let tn = ns.bots.iter().map(|x| x.free).min().unwrap();
+                    if tn >= 0 && (tn as usize) < buckets.len() && tn <= h {
+                        let kk = key(&ns);
+                        buckets[tn as usize].entry(kk).or_insert(ns);
+                    }
+                };
+                // Wait one round (the plan's first stop stays unset for this bot).
+                {
+                    let mut ns = s.clone();
+                    ns.bots[b].free += 1;
+                    push(ns, &mut buckets);
+                }
+                let pos = s.bots[b].pos;
+                let mut cnt = [0i16; 64];
+                for i in 0..s.bots[b].n {
+                    cnt[s.bots[b].inv[i] as usize] += 1;
+                }
+                for tr in 0..ntr {
+                    let Some(nd) = &s.need[tr] else { continue };
+                    let mut hit = [0i16; 64];
+                    let mut nhit = 0;
+                    for ty in 0..ntypes {
+                        hit[ty] = cnt[ty].min(nd[ty]).max(0);
+                        nhit += hit[ty];
+                    }
+                    if nhit == 0 {
+                        continue;
+                    }
+                    for &lc in &st.load_cells[tr] {
+                        let d = st.d(pos, lc);
+                        if d >= INF {
+                            continue;
+                        }
+                        let ta = f64::max(tt as f64 + d, s.back[tr] as f64) as i32;
+                        if ta > h {
+                            continue;
+                        }
+                        let mut ns = s.clone();
+                        let mut left_n = nd.clone();
+                        let mut rem = vec![];
+                        let mut h2 = hit;
+                        for i in 0..s.bots[b].n {
+                            let ty = s.bots[b].inv[i] as usize;
+                            if h2[ty] > 0 {
+                                h2[ty] -= 1;
+                                left_n[ty] -= 1;
+                            } else {
+                                rem.push(s.bots[b].inv[i]);
+                            }
+                        }
+                        let bb = &mut ns.bots[b];
+                        bb.pos = lc;
+                        bb.free = ta + 1;
+                        bb.inv = [255; 3];
+                        for (i, &x) in rem.iter().enumerate() {
+                            bb.inv[i] = x;
+                        }
+                        bb.n = rem.len();
+                        let mut gain = nhit as i32;
+                        if left_n.iter().all(|&x| x <= 0) {
+                            gain += 5;
+                            ns.need[tr] = None;
+                            ns.back[tr] = ta + trip;
+                        } else {
+                            ns.need[tr] = Some(left_n);
+                        }
+                        ns.pts += gain;
+                        if ns.first[b].is_none() {
+                            ns.first[b] = Some(SStop::L { tr, cell: lc });
+                        }
+                        push(ns, &mut buckets);
+                    }
+                }
+                if s.bots[b].n < 3 {
+                    let mut carried = [0i16; 64];
+                    for x in &s.bots {
+                        for i in 0..x.n {
+                            carried[x.inv[i] as usize] += 1;
+                        }
+                    }
+                    for ty in 0..ntypes {
+                        let want: i16 = s.need.iter().map(|nd| nd.as_ref().map(|v| v[ty].max(0)).unwrap_or(0)).sum::<i16>() - carried[ty];
+                        if want <= 0 {
+                            continue;
+                        }
+                        for &c in &self.type_cells[ty] {
+                            let d = st.d(pos, c);
+                            if d >= INF {
+                                continue;
+                            }
+                            let tp = tt + d as i32;
+                            if tp > h {
+                                continue;
+                            }
+                            let mut ns = s.clone();
+                            let bb = &mut ns.bots[b];
+                            bb.pos = c;
+                            bb.free = tp + 1;
+                            let mut v: Vec<u8> = bb.inv[..bb.n].to_vec();
+                            v.push(ty as u8);
+                            v.sort();
+                            bb.inv = [255; 3];
+                            for (i, &x) in v.iter().enumerate() {
+                                bb.inv[i] = x;
+                            }
+                            bb.n = v.len();
+                            if ns.first[b].is_none() {
+                                let item = self.reach_item[&(c, ty as u8)];
+                                ns.first[b] = Some(SStop::P { item, cell: c });
+                            }
+                            push(ns, &mut buckets);
+                        }
+                    }
+                }
+            }
+            if buckets[t].is_empty() {
+                t += 1;
+            }
+        }
+        if tune_i("JBEAM_DEBUG", 0) == 1 {
+            log(&format!("jbeam end t {} best {:.1} late {}", t, best.0, Instant::now() >= deadline));
+        }
+        best.1
+    }
+}
+
 static SHARED: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("SHARED", 0) as usize);
 static SHARED_CELLS: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("SHARED_CELLS", 3) as usize);
 static SHARED_BONUS: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("SHARED_BONUS", 5.0));
@@ -2249,6 +2466,99 @@ impl Brain {
         acts
     }
 
+    fn jbeam_step(&mut self, p: &Parsed, t0: Instant) -> Vec<Action> {
+        if self.solo.is_none() {
+            self.solo = Some(Solo::new(self.store.as_ref().unwrap(), &self.item_type));
+        }
+        let nb = p.pos.len();
+        let ntr = p.need.len();
+        let horizon = self.cfg.horizon as i64;
+        let st = self.store.as_ref().unwrap();
+        let ntypes = st.items_by_type.len().min(NT).min(64);
+        let mut intents = vec![Intent::Act(Action::Wait); nb];
+        // Bots at a docked truck holding something it needs load now.
+        let mut needv: Vec<Option<Vec<i16>>> = (0..ntr).map(|t| p.need[t].map(|c| c[..ntypes].to_vec())).collect();
+        let mut invs: Vec<Vec<u8>> = p.inv_list.clone();
+        for b in 0..nb {
+            if let Some(here) = st.here_truck(p.pos[b]) {
+                if p.tstate[here] == "docked" {
+                    if let Some(nd) = needv[here].as_mut() {
+                        if p.inv_list[b].iter().any(|&ty| nd[ty as usize] > 0) {
+                            intents[b] = Intent::Act(Action::Load);
+                            let mut keep = vec![];
+                            for &ty in &p.inv_list[b] {
+                                if nd[ty as usize] > 0 { nd[ty as usize] -= 1; } else { keep.push(ty); }
+                            }
+                            invs[b] = keep;
+                        }
+                    }
+                }
+            }
+        }
+        for nd in needv.iter_mut() {
+            if nd.as_ref().map(|v| v.iter().all(|&x| x <= 0)).unwrap_or(false) {
+                *nd = None;
+            }
+        }
+        let back: Vec<i32> = (0..ntr).map(|t| if p.need[t].is_some() { p.ready[t] as i32 } else { p.rub[t] as i32 }).collect();
+        let jb: Vec<JBot> = (0..nb).map(|b| {
+            let mut v = invs[b].clone();
+            v.sort();
+            let mut inv = [255u8; 3];
+            for (i, &x) in v.iter().enumerate().take(3) { inv[i] = x; }
+            JBot { pos: p.pos[b], free: if matches!(intents[b], Intent::Act(Action::Load)) { 1 } else { 0 }, inv, n: v.len().min(3) }
+        }).collect();
+        let h = tune_i("JBEAM_H", 40).min((p.max_rounds - 1 - p.round).max(1)) as i32;
+        let deadline = t0 + std::time::Duration::from_secs_f64(tune_f("JBEAM_BUDGET", 0.5));
+        let firsts = self.solo.as_ref().unwrap().jbeam(st, jb, &back, &needv, ntypes, h, tune_i("JBEAM_K", 300) as usize,
+            tune_f("BEAM_W", 0.9), tune_f("JBEAM_LAM", 0.2), tune_i("BEAM_TRIP", 14) as i32, deadline);
+        if tune_i("JBEAM_DEBUG", 0) == 1 {
+            log(&format!("jbeam round {} firsts {:?} back {:?} need {:?}", p.round, firsts, back, needv.iter().map(|n| n.as_ref().map(|v| v.iter().sum::<i16>())).collect::<Vec<_>>()));
+        }
+        for b in 0..nb {
+            if matches!(intents[b], Intent::Act(Action::Load)) {
+                continue;
+            }
+            let pb = p.pos[b];
+            intents[b] = match firsts[b] {
+                // The plan's first step for this bot is to wait: stay (park only if on the bay row).
+                None => if st.load_row[pb as usize] && tune_i("JBEAM_PARK", 0) == 1 { Intent::Go { goals: self.park_goals(pb, false), hold: horizon + 2, rank: 4 } } else { Intent::Go { goals: vec![pb], hold: 2, rank: 4 } },
+                Some(SStop::P { item, cell }) => {
+                    if pb == cell { Intent::Act(Action::Pick(item)) } else { Intent::Go { goals: vec![cell], hold: 2, rank: 1 } }
+                }
+                Some(SStop::L { tr, cell }) => {
+                    if st.load_cells[tr].contains(&pb) {
+                        Intent::Go { goals: vec![pb], hold: horizon + 2, rank: 0 }
+                    } else {
+                        let r = p.ready[tr];
+                        Intent::Go { goals: vec![cell], hold: f64::max(2.0, r + 2.0) as i64, rank: if r == 0.0 { 0 } else { 2 } }
+                    }
+                }
+            };
+        }
+        let movers: Vec<usize> = (0..nb).filter(|&b| matches!(intents[b], Intent::Go { .. })).collect();
+        for &b in &movers {
+            if let Intent::Go { rank, .. } = intents[b] {
+                self.starve[b] = if rank <= 1 { self.starve[b] + 1 } else { 0 };
+            }
+        }
+        let mut order_ids = movers.clone();
+        let key = |b: usize, s: &Brain| -> f64 {
+            let Intent::Go { rank, .. } = intents[b] else { return 0.0 };
+            rank as f64 - (s.stuck[b].min(12) as f64) / 3.0 - s.starve[b] as f64 / 4.0
+        };
+        order_ids.sort_by(|&a, &b| key(a, self).partial_cmp(&key(b, self)).unwrap().then(a.cmp(&b)));
+        let mut acts = vec![];
+        for _ in 0..4 {
+            let (a, failed) = self.plan_moves(p, &intents, &order_ids, t0);
+            acts = a;
+            let Some(f) = failed else { break };
+            order_ids.retain(|&x| x != f);
+            order_ids.insert(0, f);
+        }
+        acts
+    }
+
     fn decide(&mut self, state: &Value) -> Vec<Value> {
         let t0 = Instant::now();
         let need_reset = match &self.store {
@@ -2306,6 +2616,8 @@ impl Brain {
             self.solo_step(&p)
         } else if tune_i("TEAMS", 0) > 0 && nb >= tune_i("TEAMS", 0) as usize {
             self.teams(&p, t0)
+        } else if nb <= tune_i("JBEAM", 0) as usize {
+            self.jbeam_step(&p, t0)
         } else if nb <= *SHARED {
             self.shared_solo(&p, t0)
         } else if nb <= self.cfg.multi_solo {

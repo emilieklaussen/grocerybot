@@ -693,6 +693,15 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
   regret/LNS plan on Medium. Not shipped.
+- **Medium offline bound** (event-driven beam: the earliest-free bot picks its next stop; collisions
+  ignored; every truck's visible order and trip known; `scratchpad/ub/multi_ub.py`): fixed-future seeds
+  1–4, K 3000: 257 / 250 / 273 / 268 (mean 262) vs our bot 230 / 210 / 243 / 243 (mean 231.5) — +30.
+  K 300 gives only 238 on seed 1 and a small time penalty (0.2 per committed round) lifts K 1000 to 265,
+  so the bound is not tight; the leaderboard's ~340 is far above it.
+- ❌ Online joint beam for Medium (`GB_JBEAM=3`, same event-driven search 40 rounds ahead each round, K 300,
+  first stop per bot executed, movement by the usual planner): 4 seeds ~200 (after fixing lost same-round
+  states, a per-round work cap, and waiting bots staying put) vs 248 for the fleet planner. Collisions,
+  plan flip-flopping and the crude ranking make it much worse online. Not shipped.
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
