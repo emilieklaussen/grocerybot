@@ -1165,12 +1165,19 @@ struct BState {
     need: Vec<Option<Vec<i16>>>,
     pts: i32,
     first: Option<SStop>,
+    path: Vec<SStop>,
 }
 
 impl Solo {
     #[allow(clippy::too_many_arguments)]
     fn beam(&self, st: &Store, pos: u16, inv: &[u8], back: &[i32], need: &[Option<Vec<i16>>], ntypes: usize,
             h: i32, k: usize, w_inv: f64, trip: i32) -> Option<SStop> {
+        self.beam_path(st, pos, inv, back, need, ntypes, h, k, w_inv, trip).first().copied()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn beam_path(&self, st: &Store, pos: u16, inv: &[u8], back: &[i32], need: &[Option<Vec<i16>>], ntypes: usize,
+            h: i32, k: usize, w_inv: f64, trip: i32) -> Vec<SStop> {
         let ntr = back.len();
         let useful = |s: &BState| -> f64 {
             let mut u = 0.0;
@@ -1199,11 +1206,11 @@ impl Solo {
         for (i, &x) in sorted.iter().enumerate().take(3) {
             inv0[i] = x;
         }
-        let start = BState { pos, inv: inv0, n: sorted.len().min(3), back: back.to_vec(), need: need.to_vec(), pts: 0, first: None };
+        let start = BState { pos, inv: inv0, n: sorted.len().min(3), back: back.to_vec(), need: need.to_vec(), pts: 0, first: None, path: vec![] };
         let hu = h.max(1) as usize;
         let mut buckets: Vec<HashMap<Vec<i32>, BState>> = (0..hu + 2).map(|_| HashMap::new()).collect();
         buckets[0].insert(key(&start), start);
-        let mut best: (f64, Option<SStop>) = (f64::NEG_INFINITY, None);
+        let mut best: (f64, Vec<SStop>) = (f64::NEG_INFINITY, vec![]);
         for t in 0..=hu {
             let mut items: Vec<BState> = std::mem::take(&mut buckets[t]).into_values().collect();
             if items.is_empty() {
@@ -1218,7 +1225,7 @@ impl Solo {
             for s in items {
                 let sc = s.pts as f64 + w_inv * useful(&s);
                 if s.first.is_some() && sc > best.0 {
-                    best = (sc, s.first);
+                    best = (sc, s.path.clone());
                 }
                 let tt = t as i32;
                 // Loads.
@@ -1277,6 +1284,7 @@ impl Solo {
                         if ns.first.is_none() {
                             ns.first = Some(SStop::L { tr, cell: lc });
                         }
+                        ns.path.push(SStop::L { tr, cell: lc });
                         let nb = (ta + 1) as usize;
                         if nb < buckets.len() {
                             let kk = key(&ns);
@@ -1314,10 +1322,11 @@ impl Solo {
                                 ns.inv[i] = x;
                             }
                             ns.n = v.len();
+                            let item = self.reach_item[&(c, ty as u8)];
                             if ns.first.is_none() {
-                                let item = self.reach_item[&(c, ty as u8)];
                                 ns.first = Some(SStop::P { item, cell: c });
                             }
+                            ns.path.push(SStop::P { item, cell: c });
                             let nb = (tp + 1) as usize;
                             if nb < buckets.len() {
                                 let kk = key(&ns);
@@ -2090,6 +2099,24 @@ impl Brain {
                 }
             }
         }
+        // SBEAM: reserve every carried item against the earliest-ready truck needing it, so other
+        // bots do not plan to fetch the same unit; each bot gets its own reservations back.
+        let mut own: Vec<Vec<(usize, u8)>> = vec![vec![]; nb];
+        if tune_i("SBEAM", 0) == 1 {
+            for b in 0..nb {
+                if loading[b] {
+                    continue;
+                }
+                for &ty in &p.inv_list[b] {
+                    let cand = (0..ntr).filter(|&t| left0[t].map(|l| l[ty as usize] > 0).unwrap_or(false))
+                        .min_by(|&a, &c| p.ready[a].partial_cmp(&p.ready[c]).unwrap());
+                    if let Some(t) = cand {
+                        left0[t].as_mut().unwrap()[ty as usize] -= 1;
+                        own[b].push((t, ty));
+                    }
+                }
+            }
+        }
         for ord in orders {
             let mut left: Vec<Option<TC>> = left0.clone();
             let mut intents = vec![Intent::Act(Action::Wait); nb];
@@ -2103,8 +2130,48 @@ impl Brain {
                     continue;
                 }
                 let _ = &mut inv;
+                for &(t, ty) in &own[b] {
+                    if let Some(l) = left[t].as_mut() {
+                        l[ty as usize] += 1;
+                    }
+                }
                 let need_b: Vec<(usize, TC)> = (0..ntr).filter_map(|t| left[t].map(|c| (t, c))).collect();
-                let sb = solo.plan_seq(st, pb, &inv, &need_b, &p.ready, *SHARED_DEPTH);
+                let sb = if tune_i("SBEAM", 0) == 1 {
+                    // Beam over this bot's stops against what earlier bots left; hits by replay.
+                    let ntypes = st.items_by_type.len().min(NT).min(64);
+                    let back: Vec<i32> = (0..ntr).map(|t| if p.need[t].is_some() { p.ready[t] as i32 } else { p.rub[t] as i32 }).collect();
+                    let needv: Vec<Option<Vec<i16>>> = (0..ntr).map(|t| left[t].map(|c| c[..ntypes].to_vec()).filter(|v| v.iter().any(|&x| x > 0))).collect();
+                    let h = tune_i("BEAM_H", 40).min((p.max_rounds - 1 - p.round).max(1)) as i32;
+                    let stops = solo.beam_path(st, pb, &p.inv_list[b], &back, &needv, ntypes, h,
+                        tune_i("BEAM_K", 150) as usize, tune_f("BEAM_W", 0.9), tune_i("BEAM_TRIP", 14) as i32);
+                    let mut cur_inv = inv;
+                    let mut cur_need: Vec<TC> = (0..ntr).map(|t| left[t].unwrap_or([0; NT])).collect();
+                    let mut path = vec![];
+                    for stp in stops {
+                        match stp {
+                            SStop::P { item, .. } => {
+                                cur_inv[self.item_type[item] as usize] += 1;
+                                path.push((stp, [0i16; NT]));
+                            }
+                            SStop::L { tr, .. } => {
+                                let mut hit = [0i16; NT];
+                                for ty in 0..NT {
+                                    hit[ty] = cur_inv[ty].min(cur_need[tr][ty]).max(0);
+                                    cur_inv[ty] -= hit[ty];
+                                    cur_need[tr][ty] -= hit[ty];
+                                }
+                                path.push((stp, hit));
+                                // Claim only the current trip: stop once the bot's hands are empty.
+                                if tune_i("SBEAM_TRIP", 1) == 1 && cur_inv.iter().all(|&x| x <= 0) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    SeqBest { rate: 1.0, path }
+                } else {
+                    solo.plan_seq(st, pb, &inv, &need_b, &p.ready, *SHARED_DEPTH)
+                };
                 if sb.rate > 0.0 {
                     total += sb.rate;
                 }

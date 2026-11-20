@@ -686,6 +686,13 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   unknown order): vs Python planner, seeds 501–532 **+5.7 ± 3.8**; fresh seeds 601–632 **+2.9 ± 2.6**.
   K 1000: +4.3; K 1000, H 100: +3.7; K 150: +4.7; weight 0.5: +4.2; 1.5: +2.7. Worst reply 139 ms, a game
   ~9 s. `play.py` now runs Rust for every store (bot.py only as a fallback).
+  Ranked Easy with the beam (2026-11-20): 179, 189, 183, 166, 186 (no timeouts; games 60 s) — mean 181, no
+  new best. Official local benchmark (`grocerybot benchmark`, standard-v1 Easy cases): Python 185 / 160 /
+  179, Rust beam 192 / 178 / 181.
+- ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
+  what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
+  as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
+  regret/LNS plan on Medium. Not shipped.
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
