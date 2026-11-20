@@ -2405,7 +2405,11 @@ impl Brain {
                 pos: p.pos.clone(),
                 held: held.clone(),
                 base_load: p.inv_list.iter().map(|l| l.len() as i32).collect(),
-                room: p.inv_list.iter().enumerate().map(|(b, l)| if b >= tune_i("ACTIVE", 999) as usize { 0 } else { CAPACITY - l.len() as i32 + CAPACITY * (tune_i("TRIPS", if nb <= 3 { 2 } else { 1 }) as i32 - 1) }).collect(),
+                room: p.inv_list.iter().enumerate().map(|(b, l)| if b >= tune_i("ACTIVE", 999) as usize { 0 } else {
+                    let r = CAPACITY - l.len() as i32 + CAPACITY * (tune_i("TRIPS", if nb <= 3 { 2 } else { 1 }) as i32 - 1);
+                    // PICK_CAP: while round < CAP_ROUNDS, at most this many planned picks per bot (spread the start).
+                    if p.round < tune_i("CAP_ROUNDS", 0) { r.min(tune_i("PICK_CAP", 3) as i32) } else { r }
+                }).collect(),
                 type_dist: HashMap::new(),
                 routes: vec![vec![]; nb],
                 arrivals: vec![vec![-1.0; nb]; ntr],
