@@ -666,6 +666,12 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
     are carried (first orders need ~33) and 8 bots are idle; score 34 at round 60 vs ~83 at the later rate.
     ❌ `PICK_CAP` (max planned picks per bot) 1 / 2 for the first 60 rounds: 667 / 669; 2 all game: 682
     (vs 684.5, 4 seeds). Spreading the first orders over more bots does not speed them up.
+  - ❌ Duplicate carriers (`GB_DUP_LATE`, plan step 5 from 2026-10-29): when a docked or nearly docked
+    truck's last planned arrival is ≥ N rounds late, an idle empty bot fetches one of the last carrier's
+    types in parallel; whichever bot is nearer the bay takes the commitment, the spare stays for later
+    orders. 4 seeds: N=6 662.5, N=12 690.8 (vs 684.5); 16 seeds: N=12 −2.4 ± 15.2, N=18 −3.9 ± 13.4.
+  - Reminder (see 2026-10-29): the leaderboard's #1 per-store scores most likely come from the earlier
+    drop-off-zone ruleset, so the gap to #1 is not a reliable target for the truck game.
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
