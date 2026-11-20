@@ -1829,6 +1829,7 @@ struct Brain {
     plans: Vec<Vec<(usize, u8, usize)>>, // bot -> [(item, type, truck)]
     held_pref: Vec<Vec<((u8, usize), i32)>>,
     trip_obs: Vec<i32>,
+    dodge: Vec<Option<(u16, i64)>>,
     dup: Vec<Option<(usize, u8)>>,
     team: Vec<Option<usize>>,
     tasks: Vec<Vec<u8>>,
@@ -1879,6 +1880,7 @@ impl Brain {
             plans: vec![],
             held_pref: vec![],
             trip_obs: vec![],
+            dodge: vec![],
             dup: vec![],
             team: vec![],
             tasks: vec![],
@@ -1914,6 +1916,7 @@ impl Brain {
         self.plans = vec![vec![]; nb];
         self.held_pref = vec![vec![]; nb];
         self.trip_obs = vec![];
+        self.dodge = vec![None; nb];
         self.dup = vec![None; nb];
         self.team = vec![None; nb];
         self.tasks = vec![vec![]; nb];
@@ -2902,7 +2905,7 @@ impl Brain {
         }
         let mut keyed: Vec<(f64, f64, usize)> = movers.iter().map(|&b| {
             let Intent::Go { goals, rank, .. } = &intents[b] else { unreachable!() };
-            let jitter = if self.stuck[b] > 3 { self.rng.random() * 3.0 } else { 0.0 };
+            let jitter = if self.stuck[b] > 3 { self.rng.random() * tune_f("JITTER", 3.0) } else { 0.0 };
             let togo = if *rank <= 1 { hget(&self.store.as_ref().unwrap().dist_to_set(goals), p.pos[b]).unwrap_or(INF) } else { 0.0 };
             (*rank as f64 - (self.stuck[b].min(12) as f64) / 3.0 - self.starve[b] as f64 / 4.0 + jitter, togo, b)
         }).collect();
@@ -3533,6 +3536,97 @@ impl Brain {
             intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 4 };
         }
 
+        // HEADON: two bots facing each other on the bay row (each one's next step toward its goal is
+        // toward the other): the more urgent one goes first, the other dodges off the row on its own
+        // side for a few rounds.
+        let mut winners: Vec<usize> = vec![];
+        if tune_i("HEADON", 0) == 1 {
+            if self.dodge.len() != nb {
+                self.dodge = vec![None; nb];
+            }
+            let st = self.store.as_ref().unwrap();
+            let w = st.w;
+            let mut dir = vec![0i32; nb];
+            for b in 0..nb {
+                let pb = p.pos[b];
+                if !st.load_row[pb as usize] {
+                    continue;
+                }
+                let Intent::Go { goals, .. } = &intents[b] else { continue };
+                if goals.contains(&pb) {
+                    continue;
+                }
+                let dm = st.dist_to_set(goals);
+                let Some(d0) = hget(&dm, pb) else { continue };
+                for &nc in &st.nbrs[pb as usize] {
+                    if st.load_row[nc as usize] && hget(&dm, nc).map(|d| d < d0).unwrap_or(false) {
+                        dir[b] = (nc as i32 % w) - (pb as i32 % w);
+                    }
+                }
+            }
+            let urgency = |b: usize, s: &Brain| -> f64 {
+                let r = match &intents[b] { Intent::Go { rank, .. } => *rank as f64, _ => -1.0 };
+                r - s.stuck[b].min(12) as f64 / 3.0 + b as f64 * 1e-3
+            };
+            for a in 0..nb {
+                for b in 0..nb {
+                    if dir[a] != 1 || dir[b] != -1 {
+                        continue;
+                    }
+                    let (pa, pbb) = (p.pos[a] as i32, p.pos[b] as i32);
+                    let gap = pbb - pa;
+                    if pa / w != pbb / w || !(1..=2).contains(&gap) {
+                        continue;
+                    }
+                    if gap == 2 && (0..nb).any(|o| p.pos[o] as i32 == pa + 1) {
+                        continue;
+                    }
+                    let (win, lose) = if urgency(a, self) <= urgency(b, self) { (a, b) } else { (b, a) };
+                    if self.dodge[lose].map(|d| d.1 > p.round).unwrap_or(false) {
+                        winners.push(win);
+                        continue;
+                    }
+                    // Dodge cell: nearest off-row cell reachable without passing the winner.
+                    let wx = p.pos[win] as i32 % w;
+                    let lx = p.pos[lose] as i32 % w;
+                    let mut seen = std::collections::HashSet::new();
+                    let mut q = VecDeque::new();
+                    q.push_back((p.pos[lose], 0));
+                    seen.insert(p.pos[lose]);
+                    let mut found = None;
+                    while let Some((c, d)) = q.pop_front() {
+                        if !st.load_row[c as usize] && (0..nb).all(|o| p.pos[o] != c) {
+                            found = Some(c);
+                            break;
+                        }
+                        if d >= 8 {
+                            continue;
+                        }
+                        for &nc in &st.nbrs[c as usize] {
+                            let nx = nc as i32 % w;
+                            let wrong_side = if wx > lx { nx >= wx } else { nx <= wx };
+                            if nc == p.pos[win] || (st.load_row[nc as usize] && wrong_side) || !seen.insert(nc) {
+                                continue;
+                            }
+                            q.push_back((nc, d + 1));
+                        }
+                    }
+                    if let Some(c) = found {
+                        self.dodge[lose] = Some((c, p.round + tune_i("DODGE_ROUNDS", 4)));
+                        winners.push(win);
+                    }
+                }
+            }
+            for b in 0..nb {
+                if let Some((c, until)) = self.dodge[b] {
+                    if until <= p.round {
+                        self.dodge[b] = None;
+                    } else if matches!(intents[b], Intent::Go { .. }) {
+                        intents[b] = Intent::Go { goals: vec![c], hold: 2, rank: 3 };
+                    }
+                }
+            }
+        }
         // 4. Prioritized planning: acting bots, then stuck bots, then by role. A bot that cannot
         // get out of a higher-priority bot's way jumps to the front and planning restarts.
         let movers: Vec<usize> = (0..nb).filter(|&b| matches!(intents[b], Intent::Go { .. })).collect();
@@ -3545,13 +3639,14 @@ impl Brain {
         }
         let mut keyed: Vec<(f64, f64, usize)> = movers.iter().map(|&b| {
             let Intent::Go { goals, rank, .. } = &intents[b] else { unreachable!() };
-            let jitter = if self.stuck[b] > 3 { self.rng.random() * 3.0 } else { 0.0 };
+            let jitter = if self.stuck[b] > 3 { self.rng.random() * tune_f("JITTER", 3.0) } else { 0.0 };
             let togo = if *rank <= 1 {
                 hget(&self.store.as_ref().unwrap().dist_to_set(goals), p.pos[b]).unwrap_or(INF)
             } else {
                 0.0
             };
-            (*rank as f64 - (self.stuck[b].min(12) as f64) / 3.0 - self.starve[b] as f64 / 4.0 + jitter, togo, b)
+            let boost = if winners.contains(&b) { 10.0 } else { 0.0 };
+            (*rank as f64 - (self.stuck[b].min(12) as f64) / 3.0 - self.starve[b] as f64 / 4.0 + jitter - boost, togo, b)
         }).collect();
         keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.1.partial_cmp(&b.1).unwrap()).then(a.2.cmp(&b.2)));
         let mut order: Vec<usize> = keyed.iter().map(|k| k.2).collect();

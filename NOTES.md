@@ -721,6 +721,15 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   long. The gain needs better conflict resolution on the bay row, not route bans.
 - ❌ `ROW_W` (bay-row steps cost W in the distance table used by assignment and A* heuristics, with
   ROW_TAX W−1): W 2: 690.2, W 3: 671.2 vs 684.5 (Nightmare, 4 seeds).
+- Bay-row anatomy (Nightmare seed 501): 264 visits to the row, 2362 bot-rounds there vs 1388 for the
+  direct walk (+974; 265 waits). Visits mostly hop one or two bays (|dx| 4: 76, 8–9: 33). Example jam,
+  rounds 206–218: bot 3 at x=15 heading east and bot 4 at x=16 heading west stand nose to nose for ~8
+  rounds; bot 4 oscillates right/left/wait.
+- ❌ Planner-side fixes (Nightmare, 4 seeds, vs 684.5): A* horizon 28 + 12000 expansions 694.8 (±36);
+  16000 expansions 684.0; no stuck jitter (`JITTER` 0) 668.5, + no PP tries 632.8; head-on rule
+  (`HEADON=1`: the more urgent bot goes first, the other dodges to the nearest off-row cell on its side
+  for 4 / 2 rounds) 647.8 / 665.2. A 1-wide bay row with two-way traffic costs what it costs unless
+  traffic itself is cut, and the simple ways to cut it lose more in travel.
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
