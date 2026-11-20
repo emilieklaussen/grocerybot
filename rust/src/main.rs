@@ -153,6 +153,7 @@ struct Store {
     parking: Vec<u16>,
     parking_mask: Vec<bool>,
     load_row: Vec<bool>,
+    roww: Vec<bool>, // ROW_W: cells whose horizontal moves cost extra in the distance table
     central_park: Vec<u16>,
     central_mask: Vec<bool>,
     staging: Vec<Vec<u16>>,
@@ -248,8 +249,13 @@ impl Store {
             w, h, n, walk, nbrs, item_ids, item_ix, access, items_by_type, type_ix, truck_ix, truck_ids, load_cells,
             load_mask, spawn,
             parking: vec![], parking_mask: vec![], load_row: vec![], central_park: vec![], central_mask: vec![],
-            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()),
+            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![],
         };
+        // ROW_W: walking along the bay row costs ROW_W per step in the distance table.
+        if tune_i("ROW_W", 1) > 1 {
+            let rows: Vec<i32> = (0..n).filter(|&c| st.load_mask[c]).map(|c| c as i32 / w).collect();
+            st.roww = (0..n).map(|c| st.walk[c] && rows.contains(&(c as i32 / w))).collect();
+        }
         // All-pairs distances.
         let mut dist = vec![UNREACH; n * n];
         for s in 0..n {
@@ -391,6 +397,30 @@ impl Store {
     }
 
     fn bfs(&self, sources: &[u16]) -> Vec<u16> {
+        if !self.roww.is_empty() {
+            // Dijkstra with ROW_W-cost moves along the bay row.
+            let rw = tune_i("ROW_W", 1) as u16;
+            let mut dist = vec![UNREACH; self.n];
+            let mut heap = BinaryHeap::new();
+            for &s in sources {
+                dist[s as usize] = 0;
+                heap.push(std::cmp::Reverse((0u16, s)));
+            }
+            while let Some(std::cmp::Reverse((d, c))) = heap.pop() {
+                if d > dist[c as usize] {
+                    continue;
+                }
+                for &nb in &self.nbrs[c as usize] {
+                    let wgt = if self.roww[c as usize] && self.roww[nb as usize] { rw } else { 1 };
+                    let nd = d + wgt;
+                    if nd < dist[nb as usize] {
+                        dist[nb as usize] = nd;
+                        heap.push(std::cmp::Reverse((nd, nb)));
+                    }
+                }
+            }
+            return dist;
+        }
         let mut dist = vec![UNREACH; self.n];
         let mut q = VecDeque::new();
         for &s in sources {

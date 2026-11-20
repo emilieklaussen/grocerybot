@@ -719,6 +719,8 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   bay row `ONEWAY` 4 / 20: 671 / 648; one truck per trip `ONE_TRUCK`: 682 (NEAREST 20: 664); +`ROW_TAX` 3 / 8:
   640 / 614. The assignment's distance model does not know these rules, and detours via the cross row are
   long. The gain needs better conflict resolution on the bay row, not route bans.
+- ❌ `ROW_W` (bay-row steps cost W in the distance table used by assignment and A* heuristics, with
+  ROW_TAX W−1): W 2: 690.2, W 3: 671.2 vs 684.5 (Nightmare, 4 seeds).
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
