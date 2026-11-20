@@ -651,6 +651,17 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   pieces: carrier timelines beyond one trip and calibrated walk times. Nightmare (16 seeds vs 688.8):
   `TRIPS` 2 +2.4 ± 10.1; `TRIPS` 2 + `TRAVEL` 1.4 −1.6 ± 13.4; `TRIPS` 3 + `TRAVEL` 1.4 −6.1 ± 15.6
   (games ≤ 127 s of 300, no timeouts). No gain.
+- Search for real progress (2026-11-20):
+  - Move model checked: A* reservations already allow following a lower-ID bot into the cell it leaves.
+  - Start-up: first stays at the bay are long (Expert 41–67 rounds vs ~18 later; Nightmare 46–85 vs ~23),
+    because all bots start stacked on the spawn tile and leave it one per round.
+  - Idle bots: Nightmare seed 501 bot 0 waited 405 of 500 rounds (bottom row), bots 15/16 sat 70–100+
+    rounds. ❌ `NEAREST` 12 / 20 (more candidate bots per unit): 672 / 678 vs 684 (4 seeds); ❌ `IDLE_BONUS`
+    5 / 15 (prefer completely idle bots, with NEAREST 20): 638 / 614. Busy carriers' detours really are
+    cheaper than far idle bots; the planner is right to skip them.
+  - ❌ Compute: Medium with ~4× budget (assign 0.7 s, 64 PP tries) −4.3 ± 5.8 (16 seeds, no latency).
+    Not compute-bound.
+  - ❌ Medium `LOAD_W` 2 / 5 (cost per separate delivery; trips reach ~1.7 trucks): −0.3 ± 4.7 / +0.1 ± 5.1.
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
