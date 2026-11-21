@@ -2229,7 +2229,11 @@ impl Brain {
             let back: Vec<i32> = (0..ntr).map(|t| if p.need[t].is_some() { p.ready[t] as i32 } else { p.rub[t] as i32 }).collect();
             let needv: Vec<Option<Vec<i16>>> = (0..ntr).map(|t| p.need[t].map(|c| c[..ntypes].to_vec())).collect();
             let h = tune_i("BEAM_H", 60).min((p.max_rounds - 1 - p.round).max(1)) as i32;
-            let samples_n = tune_i("BEAM_SAMPLES", 0) as usize;
+            // Sampled futures by default (3 samples x 80 states, 40 rounds: +2.6 / +4.2 vs one beam);
+            // fall back to the single beam if the game is on pace to use more than 95 s of 120 s.
+            let used = self.game_t0.elapsed().as_secs_f64();
+            let pace = used / (p.round as f64 + 1.0) * p.max_rounds as f64;
+            let samples_n = if pace > tune_f("BEAM_PACE", 95.0) { 0 } else { tune_i("BEAM_SAMPLES", 3) as usize };
             if samples_n == 0 {
                 self.solo.as_ref().unwrap().beam(st, pb, &p.inv_list[0], &back, &needv, ntypes, h,
                     tune_i("BEAM_K", 300) as usize, tune_f("BEAM_W", 0.9), tune_i("BEAM_TRIP", 11) as i32)
@@ -2254,8 +2258,8 @@ impl Brain {
                         }
                         v
                     }).collect()).collect();
-                    let (sc, path) = self.solo.as_ref().unwrap().beam_path_s(st, pb, &p.inv_list[0], &back, &needv, ntypes, h,
-                        tune_i("BEAM_K", 300) as usize, tune_f("BEAM_W", 0.9), tune_i("BEAM_TRIP", 11) as i32, Some(&sm));
+                    let (sc, path) = self.solo.as_ref().unwrap().beam_path_s(st, pb, &p.inv_list[0], &back, &needv, ntypes,
+                        h.min(tune_i("BEAM_SH", 40) as i32), tune_i("BEAM_SK", 80) as usize, tune_f("BEAM_W", 0.9), tune_i("BEAM_TRIP", 11) as i32, Some(&sm));
                     if let Some(&f) = path.first() {
                         let same = |a: &SStop, b: &SStop| match (a, b) {
                             (SStop::P { item: i1, cell: c1 }, SStop::P { item: i2, cell: c2 }) => i1 == i2 && c1 == c2,

@@ -693,6 +693,13 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   Python ranked mean ≈ 184.6), best 196 (ties the existing best). All 15 beam games: mean 185.4.
   Ten more (2026-11-21): 187, 177, 185, 192, 185, 186, 180, **201**, 190, 195 — **new Easy best 201** (was
   196). Best total now 201 + 286 + 274 + 313 + 727 = **1801**.
+- ✅ **Easy: sampled future orders** (`BEAM_SAMPLES`, now default 3): each sample draws the orders a truck
+  gets after completing inside the plan (observed sizes, uniform types); the beam (80 states, 40 rounds)
+  then plans for them too, and the first stop most samples choose is executed. Fixed-future tests had
+  shown that knowing the next orders is worth ~+10 to the beam. vs single beam (K 300, H 60): seeds
+  501–532 **+2.6 ± 2.1** (5 × 50: +2.2; 8 × 40: +2.5); fresh seeds 601–632 **+4.2 ± 1.7**; vs Python
+  planner +8.3 / +7.2. With 0.17 s simulated server time: 8 seeds mean 191.0, worst reply 238 ms, game
+  83 s of 120. Guard: if the game is on pace for > 95 s, it falls back to the single beam.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
