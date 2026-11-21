@@ -729,6 +729,16 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   11.7 vs 22.3 rounds, still ~1770 idle-empty bot-rounds. The leaderboard's ~1030 implies ~98 orders and a
   ~9-round stay, so traffic is most of the gap. Next idea (code in place, `GB_RETIRE=1 GB_ACTIVE=n`, untested):
   keep bots with index ≥ n parked on the collision-exempt spawn tile so the rest work on a less crowded floor.
+- Collisions in the no-collision Nightmare run (seed 501): 2079 shared-cell events in 500 rounds (bay row
+  639, cross rows 1042 — mostly idle bots stacked, aisles 398), no swaps, conflicts in 494 rounds. The
+  890 is not reachable as such; ~4 conflicts per round must be resolved.
+- Non-progress rounds, real vs no-collision (seed 501): "moved away from next stop while carrying" 391 → ~0,
+  "moved away, empty" 239 → 58, blocked by moving 322 → 195+123. Carriers' detours around other bots are the
+  traffic cost that hits the trucks' critical path.
+- Follow-blocking from ID-order moves (bot stays while the bot ahead of it leaves): 92 behind a higher id,
+  146 behind a lower id in 10000 bot-rounds — negligible.
+- ❌ Nightmare (4 seeds vs 684.5): A* horizon 6 / 10 551 / 602 (the path search needs the long window);
+  `CARRY_PRIO` 2 / 5 (carriers planned before empty bots) 685.5 / 696.8.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint

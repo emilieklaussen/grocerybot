@@ -4006,7 +4006,11 @@ impl Brain {
             } else {
                 0.0
             };
-            let boost = if winners.contains(&b) { 10.0 } else { 0.0 };
+            let mut boost = if winners.contains(&b) { 10.0 } else { 0.0 };
+            // CARRY_PRIO: carriers plan before empty bots, so detours fall on bots without cargo.
+            if !p.inv_list[b].is_empty() {
+                boost += tune_f("CARRY_PRIO", 0.0);
+            }
             (*rank as f64 - (self.stuck[b].min(12) as f64) / 3.0 - self.starve[b] as f64 / 4.0 + jitter - boost, togo, b)
         }).collect();
         keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.1.partial_cmp(&b.1).unwrap()).then(a.2.cmp(&b.2)));
