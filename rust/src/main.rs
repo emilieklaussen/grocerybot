@@ -1229,7 +1229,14 @@ impl Solo {
     /// Returns (best score, best path).
     #[allow(clippy::too_many_arguments)]
     fn beam_path_s(&self, st: &Store, pos: u16, inv: &[u8], back: &[i32], need: &[Option<Vec<i16>>], ntypes: usize,
-            h: i32, k: usize, w_inv: f64, trip: i32, samples: Option<&Vec<Vec<Vec<i16>>>>) -> (f64, Vec<SStop>) {
+            h: i32, k: usize, w_inv: f64, trip: i32, samples: Option<&Vec<Vec<Vec<i16>>>>) -> (f64, Vec<SStop>, Vec<(SStop, f64)>) {
+        self.beam_path_t(st, pos, inv, back, need, ntypes, h, k, w_inv, trip, samples, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn beam_path_t(&self, st: &Store, pos: u16, inv: &[u8], back: &[i32], need: &[Option<Vec<i16>>], ntypes: usize,
+            h: i32, k: usize, w_inv: f64, trip: i32, samples: Option<&Vec<Vec<Vec<i16>>>>, trips: Option<&Vec<Vec<i32>>>)
+            -> (f64, Vec<SStop>, Vec<(SStop, f64)>) {
         let ntr = back.len();
         let useful = |s: &BState| -> f64 {
             let mut u = 0.0;
@@ -1263,6 +1270,12 @@ impl Solo {
         let mut buckets: Vec<HashMap<Vec<i32>, BState>> = (0..hu + 2).map(|_| HashMap::new()).collect();
         buckets[0].insert(key(&start), start);
         let mut best: (f64, Vec<SStop>) = (f64::NEG_INFINITY, vec![]);
+        let mut per_first: Vec<(SStop, f64)> = vec![];
+        let same = |a: &SStop, b: &SStop| match (a, b) {
+            (SStop::P { item: i1, cell: c1 }, SStop::P { item: i2, cell: c2 }) => i1 == i2 && c1 == c2,
+            (SStop::L { tr: t1, cell: c1 }, SStop::L { tr: t2, cell: c2 }) => t1 == t2 && c1 == c2,
+            _ => false,
+        };
         for t in 0..=hu {
             let mut items: Vec<BState> = std::mem::take(&mut buckets[t]).into_values().collect();
             if items.is_empty() {
@@ -1278,6 +1291,12 @@ impl Solo {
                 let sc = s.pts as f64 + w_inv * useful(&s);
                 if s.first.is_some() && sc > best.0 {
                     best = (sc, s.path.clone());
+                }
+                if let Some(f) = s.first {
+                    match per_first.iter_mut().find(|x| same(&x.0, &f)) {
+                        Some(x) => if sc > x.1 { x.1 = sc; },
+                        None => per_first.push((f, sc)),
+                    }
                 }
                 let tt = t as i32;
                 // Loads.
@@ -1328,8 +1347,9 @@ impl Solo {
                         if left_n.iter().all(|&x| x <= 0) {
                             gain += 5;
                             ns.need[tr] = samples.and_then(|sm| sm[tr].get(ns.done[tr] as usize).cloned());
+                            let tp = trips.and_then(|tv| tv[tr].get(ns.done[tr] as usize).copied()).unwrap_or(trip);
                             ns.done[tr] = ns.done[tr].saturating_add(1);
-                            ns.back[tr] = ta + trip;
+                            ns.back[tr] = ta + tp;
                         } else {
                             ns.need[tr] = Some(left_n);
                         }
@@ -1390,7 +1410,7 @@ impl Solo {
                 }
             }
         }
-        best
+        (best.0, best.1, per_first)
     }
 }
 
@@ -2249,6 +2269,9 @@ impl Brain {
                 let (lo, hi) = (*sizes.iter().min().unwrap(), *sizes.iter().max().unwrap());
                 let types: Vec<usize> = (0..ntypes).filter(|&t| !st.items_by_type[t].is_empty()).collect();
                 let mut votes: Vec<(SStop, usize, f64)> = vec![];
+                let mut sums: Vec<(SStop, f64, usize)> = vec![];
+                let mut return_first: Option<SStop> = None;
+                let (tlo, thi) = (tune_i("TRIP_LO", 9) as usize, tune_i("TRIP_HI", 13) as usize);
                 for _ in 0..samples_n {
                     let sm: Vec<Vec<Vec<i16>>> = (0..ntr).map(|_| (0..6).map(|_| {
                         let n = lo + self.rng.randrange(hi - lo + 1);
@@ -2258,8 +2281,32 @@ impl Brain {
                         }
                         v
                     }).collect()).collect();
-                    let (sc, path) = self.solo.as_ref().unwrap().beam_path_s(st, pb, &p.inv_list[0], &back, &needv, ntypes,
-                        h.min(tune_i("BEAM_SH", 40) as i32), tune_i("BEAM_SK", 80) as usize, tune_f("BEAM_W", 0.9), tune_i("BEAM_TRIP", 11) as i32, Some(&sm));
+                    let tv: Vec<Vec<i32>> = (0..ntr).map(|_| (0..6).map(|_| (tlo + self.rng.randrange(thi - tlo + 1)) as i32).collect()).collect();
+                    let mut need_s = needv.clone();
+                    let mut back_s = back.clone();
+                    if tune_i("FILL_LEAVING", 0) == 1 {
+                        // A truck that just left: its next order shows next round; guess it now.
+                        for t in 0..ntr {
+                            if need_s[t].is_none() && p.tstate[t] == "leaving" {
+                                need_s[t] = Some(sm[t][5].clone());
+                                back_s[t] = p.rub[t] as i32;
+                            }
+                        }
+                    }
+                    let (sc, path, pf) = self.solo.as_ref().unwrap().beam_path_t(st, pb, &p.inv_list[0], &back_s, &need_s, ntypes,
+                        h.min(tune_i("BEAM_SH", 40) as i32), tune_i("BEAM_SK", 80) as usize, tune_f("BEAM_W", 0.9), tune_i("BEAM_TRIP", 11) as i32, Some(&sm),
+                        if tune_i("TRIP_SAMPLE", 0) == 1 { Some(&tv) } else { None });
+                    for (f, v) in pf {
+                        let same = |a: &SStop, b: &SStop| match (a, b) {
+                            (SStop::P { item: i1, cell: c1 }, SStop::P { item: i2, cell: c2 }) => i1 == i2 && c1 == c2,
+                            (SStop::L { tr: t1, cell: c1 }, SStop::L { tr: t2, cell: c2 }) => t1 == t2 && c1 == c2,
+                            _ => false,
+                        };
+                        match sums.iter_mut().find(|x| same(&x.0, &f)) {
+                            Some(x) => { x.1 += v; x.2 += 1; }
+                            None => sums.push((f, v, 1)),
+                        }
+                    }
                     if let Some(&f) = path.first() {
                         let same = |a: &SStop, b: &SStop| match (a, b) {
                             (SStop::P { item: i1, cell: c1 }, SStop::P { item: i2, cell: c2 }) => i1 == i2 && c1 == c2,
@@ -2274,8 +2321,16 @@ impl Brain {
                         }
                     }
                 }
+                if tune_i("VOTE_SUM", 0) == 1 {
+                    // Expected score per first stop over samples (missing = sample's own best minus 5).
+                    sums.retain(|x| x.2 == samples_n);
+                    sums.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+                    if let Some(x) = sums.first() {
+                        return_first = Some(x.0);
+                    }
+                }
                 votes.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.partial_cmp(&a.2).unwrap()));
-                votes.first().map(|v| v.0)
+                if return_first.is_some() { return_first } else { votes.first().map(|v| v.0) }
             }
         } else {
             self.solo.as_ref().unwrap().plan(st, pb, &inv, &need, &p.ready)
