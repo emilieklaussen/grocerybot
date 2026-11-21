@@ -730,6 +730,11 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   (`HEADON=1`: the more urgent bot goes first, the other dodges to the nearest off-row cell on its side
   for 4 / 2 rounds) 647.8 / 665.2. A 1-wide bay row with two-way traffic costs what it costs unless
   traffic itself is cut, and the simple ways to cut it lose more in travel.
+- ❌ Trip redesign (one truck per trip + bay-row steps costly in both the distance table and A*):
+  `ONE_TRUCK=1 ROW_W=2 ROW_TAX=1` 639.2, `ROW_W=4 ROW_TAX=3` 639.5 (vs 684.5, 4 seeds). Seed 501 detail: row
+  bot-rounds 2173 vs 2362, loads 232 vs 230, mean stay 20.7 vs 22.3, score 655 vs 668. Bay-row walking is
+  not mainly from multi-truck trips: bots come up the aisle of the shelf they picked from and walk along
+  the row to their truck's cells, which the layout forces (aisle exits are load cells of other trucks).
 - Easy (user observation: truck 2 left docked while the bot waits for truck 1): confirmed — 16 seeds, truck 2
   docked 275 of 300 rounds, truck 1 115; all ~17 waits per game happen while a docked truck still needs
   items. ❌ `GB_DOCK_C` (cost per round a truck stands docked unfinished, in the points-per-round search):
