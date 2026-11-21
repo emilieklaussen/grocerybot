@@ -708,6 +708,14 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   sampled trip lengths +1.8 ± 1.9; stable samples (fixed per truck until it completes) −1.7 ± 2.3, + trip
   sampling −1.2 ± 2.3; ~2× compute (4 samples × 120 states, 0.17 s latency) −2.5 ± 2.1 (game ≤ 92 s).
   The 3 × 80 × 40 default stays.
+- Easy ceiling check (fixed futures seeds 1–4): current bot 180 / 195 / 182 / 195 (188) vs offline beam with
+  every future order and trip known 197 / 205 / 206 / 207 (204). Python online beam told the true future
+  orders reached 195 / 196 on seeds 1–2, so even perfect order knowledge leaves the live planner ~5 short;
+  most of the gap is information a live bot cannot have. Seed 1 detail: ours 177 moves, 77 picks, 36 loads,
+  10 waits (all holding 3 items for an away truck) vs offline 82 picks, 37 loads.
+- ❌ `BEAM_CB` (credit c / (1 + remaining items) per truck in the beam ranking): c 1 −0.6 ± 1.3, c 3 −1.6 ± 1.4.
+- Leaderboard Easy top-12 is 214–218 = each player's best game. With our ranked sd ≈ 6.5, a best of ~216 after
+  a few hundred games corresponds to a mean near 199–200; ours is ~190.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
