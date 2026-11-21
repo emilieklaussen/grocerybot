@@ -691,6 +691,8 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   179, Rust beam 192 / 178 / 181.
   Ten more ranked Easy (2026-11-21): 187, 179, 196, 195, 181, 189, 195, 187, 175, 189 — mean 187.3 (earlier
   Python ranked mean ≈ 184.6), best 196 (ties the existing best). All 15 beam games: mean 185.4.
+  Ten more (2026-11-21): 187, 177, 185, 192, 185, 186, 180, **201**, 190, 195 — **new Easy best 201** (was
+  196). Best total now 201 + 286 + 274 + 313 + 727 = **1801**.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
