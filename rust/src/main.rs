@@ -1209,6 +1209,7 @@ struct BState {
     pts: i32,
     first: Option<SStop>,
     path: Vec<SStop>,
+    done: Vec<u8>, // completions per truck inside this plan (index into sampled future orders)
 }
 
 impl Solo {
@@ -1221,6 +1222,14 @@ impl Solo {
     #[allow(clippy::too_many_arguments)]
     fn beam_path(&self, st: &Store, pos: u16, inv: &[u8], back: &[i32], need: &[Option<Vec<i16>>], ntypes: usize,
             h: i32, k: usize, w_inv: f64, trip: i32) -> Vec<SStop> {
+        self.beam_path_s(st, pos, inv, back, need, ntypes, h, k, w_inv, trip, None).1
+    }
+
+    /// Beam with optional sampled future orders per truck (used after an in-plan completion).
+    /// Returns (best score, best path).
+    #[allow(clippy::too_many_arguments)]
+    fn beam_path_s(&self, st: &Store, pos: u16, inv: &[u8], back: &[i32], need: &[Option<Vec<i16>>], ntypes: usize,
+            h: i32, k: usize, w_inv: f64, trip: i32, samples: Option<&Vec<Vec<Vec<i16>>>>) -> (f64, Vec<SStop>) {
         let ntr = back.len();
         let useful = |s: &BState| -> f64 {
             let mut u = 0.0;
@@ -1249,7 +1258,7 @@ impl Solo {
         for (i, &x) in sorted.iter().enumerate().take(3) {
             inv0[i] = x;
         }
-        let start = BState { pos, inv: inv0, n: sorted.len().min(3), back: back.to_vec(), need: need.to_vec(), pts: 0, first: None, path: vec![] };
+        let start = BState { pos, inv: inv0, n: sorted.len().min(3), back: back.to_vec(), need: need.to_vec(), pts: 0, first: None, path: vec![], done: vec![0; back.len()] };
         let hu = h.max(1) as usize;
         let mut buckets: Vec<HashMap<Vec<i32>, BState>> = (0..hu + 2).map(|_| HashMap::new()).collect();
         buckets[0].insert(key(&start), start);
@@ -1318,7 +1327,8 @@ impl Solo {
                         let mut gain = nhit as i32;
                         if left_n.iter().all(|&x| x <= 0) {
                             gain += 5;
-                            ns.need[tr] = None;
+                            ns.need[tr] = samples.and_then(|sm| sm[tr].get(ns.done[tr] as usize).cloned());
+                            ns.done[tr] = ns.done[tr].saturating_add(1);
                             ns.back[tr] = ta + trip;
                         } else {
                             ns.need[tr] = Some(left_n);
@@ -1380,7 +1390,7 @@ impl Solo {
                 }
             }
         }
-        best.1
+        best
     }
 }
 
@@ -2219,8 +2229,50 @@ impl Brain {
             let back: Vec<i32> = (0..ntr).map(|t| if p.need[t].is_some() { p.ready[t] as i32 } else { p.rub[t] as i32 }).collect();
             let needv: Vec<Option<Vec<i16>>> = (0..ntr).map(|t| p.need[t].map(|c| c[..ntypes].to_vec())).collect();
             let h = tune_i("BEAM_H", 60).min((p.max_rounds - 1 - p.round).max(1)) as i32;
-            self.solo.as_ref().unwrap().beam(st, pb, &p.inv_list[0], &back, &needv, ntypes, h,
-                tune_i("BEAM_K", 300) as usize, tune_f("BEAM_W", 0.9), tune_i("BEAM_TRIP", 11) as i32)
+            let samples_n = tune_i("BEAM_SAMPLES", 0) as usize;
+            if samples_n == 0 {
+                self.solo.as_ref().unwrap().beam(st, pb, &p.inv_list[0], &back, &needv, ntypes, h,
+                    tune_i("BEAM_K", 300) as usize, tune_f("BEAM_W", 0.9), tune_i("BEAM_TRIP", 11) as i32)
+            } else {
+                // Sampled futures: each sample draws the orders a truck gets after completing inside
+                // the plan (sizes seen so far, uniform types); the first stop most samples choose wins.
+                for &l in &p.req_len {
+                    if l > 0 && !self.size_obs.contains(&l) {
+                        self.size_obs.push(l);
+                    }
+                }
+                let sizes = if self.size_obs.is_empty() { vec![3usize, 4] } else { self.size_obs.clone() };
+                let (lo, hi) = (*sizes.iter().min().unwrap(), *sizes.iter().max().unwrap());
+                let types: Vec<usize> = (0..ntypes).filter(|&t| !st.items_by_type[t].is_empty()).collect();
+                let mut votes: Vec<(SStop, usize, f64)> = vec![];
+                for _ in 0..samples_n {
+                    let sm: Vec<Vec<Vec<i16>>> = (0..ntr).map(|_| (0..6).map(|_| {
+                        let n = lo + self.rng.randrange(hi - lo + 1);
+                        let mut v = vec![0i16; ntypes];
+                        for _ in 0..n {
+                            v[types[self.rng.randrange(types.len())]] += 1;
+                        }
+                        v
+                    }).collect()).collect();
+                    let (sc, path) = self.solo.as_ref().unwrap().beam_path_s(st, pb, &p.inv_list[0], &back, &needv, ntypes, h,
+                        tune_i("BEAM_K", 300) as usize, tune_f("BEAM_W", 0.9), tune_i("BEAM_TRIP", 11) as i32, Some(&sm));
+                    if let Some(&f) = path.first() {
+                        let same = |a: &SStop, b: &SStop| match (a, b) {
+                            (SStop::P { item: i1, cell: c1 }, SStop::P { item: i2, cell: c2 }) => i1 == i2 && c1 == c2,
+                            (SStop::L { tr: t1, cell: c1 }, SStop::L { tr: t2, cell: c2 }) => t1 == t2 && c1 == c2,
+                            _ => false,
+                        };
+                        if let Some(v) = votes.iter_mut().find(|v| same(&v.0, &f)) {
+                            v.1 += 1;
+                            v.2 += sc;
+                        } else {
+                            votes.push((f, 1, sc));
+                        }
+                    }
+                }
+                votes.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.partial_cmp(&a.2).unwrap()));
+                votes.first().map(|v| v.0)
+            }
         } else {
             self.solo.as_ref().unwrap().plan(st, pb, &inv, &need, &p.ready)
         };
