@@ -3887,6 +3887,16 @@ impl Brain {
             intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 4 };
         }
 
+        // RETIRE: bots with id index >= ACTIVE that stand on the spawn tile (collision-exempt) stay there.
+        if tune_i("RETIRE", 0) == 1 {
+            let st = self.store.as_ref().unwrap();
+            let active = tune_i("ACTIVE", 999) as usize;
+            for b in 0..nb {
+                if b >= active && Some(p.pos[b]) == st.spawn && p.inv_list[b].is_empty() {
+                    intents[b] = Intent::Act(Action::Wait);
+                }
+            }
+        }
         // HEADON: two bots facing each other on the bay row (each one's next step toward its goal is
         // toward the other): the more urgent one goes first, the other dodges off the row on its own
         // side for a few rounds.

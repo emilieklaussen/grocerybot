@@ -722,6 +722,13 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
 - ❌ Medium `GB_DBEAM=3` (each bot owns one truck and runs the Easy beam with sampled futures for it):
   245 / 221 / 220 / 235 (mean 230) vs fleet 248 on seeds 501–504. Losing shared work costs more than the
   stronger per-bot planner gains.
+- ❌ Medium guessed future orders (`GB_PHANTOM=1`: slot ntr+t = truck t's next order, one sampled order fixed
+  until it completes; guessed units inserted only below `PH_MAX`): 4 seeds PH_MAX 4: 243, 8: 242, 1.5: 260
+  (vs 253.5); 32 seeds vs same-build base 247.0: PH_MAX 1.5 +1.5 ± 5.5, 1.0 −0.3 ± 5.0. Not shipped.
+- Nightmare without collisions (engine + planner, seed 501): 890 vs 668, orders 83 vs 61, mean truck stay
+  11.7 vs 22.3 rounds, still ~1770 idle-empty bot-rounds. The leaderboard's ~1030 implies ~98 orders and a
+  ~9-round stay, so traffic is most of the gap. Next idea (code in place, `GB_RETIRE=1 GB_ACTIVE=n`, untested):
+  keep bots with index ≥ n parked on the collision-exempt spawn tile so the rest work on a less crowded floor.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
