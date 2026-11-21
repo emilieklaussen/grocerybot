@@ -577,6 +577,10 @@ struct Regret<'a> {
     travel: f64,
     ready_pad: f64,
     urgent: Vec<Option<usize>>, // truck a bot must deliver to before any new pickup
+    lc_map: Vec<usize>, // truck slot -> store truck whose load cells it uses (phantom slots map to their truck)
+    tw: Vec<f64>,       // weight of each slot's completion time in the objective
+    ph_from: usize,     // first phantom slot (= number of real trucks)
+    ph_max: f64,        // phantom units are only inserted below this cost
 }
 
 static UNASSIGNED: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("UNASSIGNED", 400.0));
@@ -597,7 +601,7 @@ impl<'a> Regret<'a> {
     fn stop_pos(&self, s: &Stop) -> u16 {
         match *s {
             Stop::P { cell, .. } => cell,
-            Stop::L { tr } => self.st.load_cells[tr as usize][0],
+            Stop::L { tr } => self.st.load_cells[self.lc_map[tr as usize]][0],
         }
     }
 
@@ -628,7 +632,7 @@ impl<'a> Regret<'a> {
                 }
                 Stop::L { tr } => {
                     let tr = tr as usize;
-                    let (dd, lc) = st.d_load(cur, tr);
+                    let (dd, lc) = st.d_load(cur, self.lc_map[tr]);
                     let Some(lc) = lc else {
                         ok = false;
                         break;
@@ -727,7 +731,7 @@ impl<'a> Regret<'a> {
                 let a = st.d(prev, cell);
                 let b = match nxt {
                     Some(nc) => st.d(cell, nc),
-                    None => st.d_load(cell, tr).0,
+                    None => st.d_load(cell, self.lc_map[tr]).0,
                 } + if cong > 0.0 { cong * self.congestion(bid, cell) } else { 0.0 };
                 if a + b < best.0 {
                     best = (a + b, Some((item as u16, cell)));
@@ -760,7 +764,7 @@ impl<'a> Regret<'a> {
                     others = a;
                 }
             }
-            delta += f64::max(others, nw.max(0.0)) - f64::max(others, o.max(0.0));
+            delta += self.tw[tr] * (f64::max(others, nw.max(0.0)) - f64::max(others, o.max(0.0)));
         }
         delta
     }
@@ -905,6 +909,9 @@ impl<'a> Regret<'a> {
             for (k, &u) in units.iter().enumerate() {
                 let (best, second) = self.best_insertions(u);
                 let Some(bid) = best.1 else { continue };
+                if (u.0 as usize) >= self.ph_from && best.0 > self.ph_max {
+                    continue; // phantom (guessed) unit: only when cheap
+                }
                 let regret = if second.1.is_some() { second.0 - best.0 } else { 1e6 };
                 let better = match &pick {
                     None => true,
@@ -926,10 +933,10 @@ impl<'a> Regret<'a> {
 
     fn total(&mut self) -> f64 {
         let mut j = 0.0;
-        for a in &self.arrivals {
+        for (k, a) in self.arrivals.iter().enumerate() {
             let m = a.iter().cloned().fold(-1.0, f64::max);
             if m >= 0.0 {
-                j += m;
+                j += m * self.tw[k];
             }
         }
         let mut s = 0.0;
@@ -937,6 +944,7 @@ impl<'a> Regret<'a> {
             let r = self.routes[b].clone();
             s += self.route(b, &r).1;
         }
+        let open_real = self.open.iter().filter(|u| (u.0 as usize) < self.ph_from).count();
         let mut away = 0.0;
         for b in 0..self.routes.len() {
             for st in &self.routes[b] {
@@ -947,7 +955,7 @@ impl<'a> Regret<'a> {
                 }
             }
         }
-        j + *ARRIVAL_W * s + *UNASSIGNED * self.open.len() as f64 + away
+        j + *ARRIVAL_W * s + *UNASSIGNED * open_real as f64 + away
     }
 
     /// Drop pick stop i; also drop that truck's load stop if nothing else needs it.
@@ -1712,6 +1720,10 @@ impl<'a> RollModel<'a> {
             travel: 1.0,
             ready_pad: 0.0,
             urgent: vec![None; nb],
+            lc_map: (0..ntr).collect(),
+            tw: vec![1.0; ntr],
+            ph_from: ntr,
+            ph_max: 0.0,
         };
         for b in 0..nb {
             let s0 = ra.initial(b);
@@ -1883,6 +1895,7 @@ struct Brain {
     plans: Vec<Vec<(usize, u8, usize)>>, // bot -> [(item, type, truck)]
     held_pref: Vec<Vec<((u8, usize), i32)>>,
     trip_obs: Vec<i32>,
+    ph_hold: Vec<Vec<(u8, usize, u32)>>, // guessed (phantom) items carried: (type, truck, truck generation)
     solo_done: Vec<u32>,
     solo_prev: Vec<String>,
     dodge: Vec<Option<(u16, i64)>>,
@@ -1936,6 +1949,7 @@ impl Brain {
             plans: vec![],
             held_pref: vec![],
             trip_obs: vec![],
+            ph_hold: vec![],
             solo_done: vec![],
             solo_prev: vec![],
             dodge: vec![],
@@ -1974,6 +1988,7 @@ impl Brain {
         self.plans = vec![vec![]; nb];
         self.held_pref = vec![vec![]; nb];
         self.trip_obs = vec![];
+        self.ph_hold = vec![vec![]; nb];
         self.solo_done = vec![];
         self.solo_prev = vec![];
         self.dodge = vec![None; nb];
@@ -3330,10 +3345,68 @@ impl Brain {
                 .min_by(|a, b2| a.0.partial_cmp(&b2.0).unwrap()).map(|x| x.1)
         }).collect();
         let deadline = t0 + std::time::Duration::from_secs_f64(self.cfg.assign_budget);
+        // PHANTOM: guessed next orders. Slot ntr + t stands for truck t's next order (one sampled order,
+        // fixed until truck t completes); its ready time is an estimate of that truck's next return.
+        // Guessed units are planned only when cheap; picked ones are carried until the truck completes,
+        // then they are ordinary spare items.
+        let ph = tune_i("PHANTOM", 0) == 1;
+        let ntr_all = if ph { 2 * ntr } else { ntr };
+        if self.ph_hold.len() != nb {
+            self.ph_hold = vec![vec![]; nb];
+        }
+        if self.solo_done.len() != ntr {
+            self.solo_done = vec![0; ntr];
+            self.solo_prev = vec![String::new(); ntr];
+        }
+        for t in 0..ntr {
+            if p.tstate[t] == "leaving" && self.solo_prev[t] != "leaving" {
+                self.solo_done[t] += 1;
+            }
+            self.solo_prev[t] = p.tstate[t].clone();
+        }
+        let mut ready_all: Vec<f64> = p.ready.clone();
+        let mut ph_left: Vec<TC> = vec![[0; NT]; ntr];
+        if ph {
+            let trip_mean = if self.trip_obs.is_empty() { 14.0 } else { self.trip_obs.iter().sum::<i32>() as f64 / self.trip_obs.len() as f64 + 2.0 };
+            let sizes = if self.size_obs.is_empty() { vec![3usize, 5] } else { self.size_obs.clone() };
+            let (lo, hi) = (*sizes.iter().min().unwrap(), *sizes.iter().max().unwrap());
+            let types: Vec<usize> = (0..st.items_by_type.len().min(NT)).filter(|&t| !st.items_by_type[t].is_empty()).collect();
+            for t in 0..ntr {
+                let rem: i16 = remaining[t].iter().map(|&x| x.max(0)).sum();
+                ready_all.push(p.ready[t] + tune_f("PH_DELAY", 3.0) * rem as f64 + trip_mean);
+                let mut r = Rng(0xA5A5_5A5A_1234_5678 ^ ((t as u64 + 1) * 7919) ^ ((self.solo_done[t] as u64 + 1) * 104_729));
+                let n = lo + r.randrange(hi - lo + 1);
+                for _ in 0..n {
+                    ph_left[t][types[r.randrange(types.len())]] += 1;
+                }
+            }
+            // Carried guessed items: keep those whose truck has not completed since, if still held loose.
+            for b in 0..nb {
+                let mut free: TC = [0; NT];
+                for &ty in &p.inv_list[b] {
+                    free[ty as usize] += 1;
+                }
+                for e in &self.held_pref[b] {
+                    free[e.0.0 as usize] -= e.1 as i16;
+                }
+                let solo_done = &self.solo_done;
+                self.ph_hold[b].retain(|&(ty, t, g)| {
+                    let ok = g == solo_done[t] && free[ty as usize] > 0;
+                    if ok {
+                        free[ty as usize] -= 1;
+                    }
+                    ok
+                });
+                for &(ty, t, _) in &self.ph_hold[b] {
+                    held[b][ntr + t] += 1;
+                    ph_left[t][ty as usize] -= 1;
+                }
+            }
+        }
         let new_routes = {
             let mut ra = Regret {
                 st,
-                ready: &p.ready,
+                ready: &ready_all,
                 cache: HashMap::new(),
                 pos: p.pos.clone(),
                 held: held.clone(),
@@ -3345,7 +3418,7 @@ impl Brain {
                 }).collect(),
                 type_dist: HashMap::new(),
                 routes: vec![vec![]; nb],
-                arrivals: vec![vec![-1.0; nb]; ntr],
+                arrivals: vec![vec![-1.0; nb]; ntr_all],
                 open: vec![],
                 home: home.clone(),
                 load_w: self.cfg.load_w,
@@ -3353,19 +3426,30 @@ impl Brain {
                 ready_pad: self.cfg.ready_pad,
                 urgent: urgent.clone(),
                 truck_w: self.cfg.truck_w,
+                lc_map: (0..ntr_all).map(|t| t % ntr).collect(),
+                tw: (0..ntr_all).map(|t| if t < ntr { 1.0 } else { tune_f("PH_W", 0.3) }).collect(),
+                ph_from: ntr,
+                ph_max: tune_f("PH_MAX", 4.0),
             };
             let mut left: Vec<TC> = remaining.iter().map(|c| {
                 let mut x = *c;
                 x.iter_mut().for_each(|v| *v = (*v).max(0));
                 x
             }).collect();
+            if ph {
+                for t in 0..ntr {
+                    let mut x = ph_left[t];
+                    x.iter_mut().for_each(|v| *v = (*v).max(0));
+                    left.push(x);
+                }
+            }
             for b in 0..nb {
                 let mut kept: Vec<Stop> = vec![];
                 let mut picks = 0;
                 for s in &self.routes[b] {
                     match *s {
                         Stop::P { typ, tr, item, .. } => {
-                            if picks < ra.room[b] && left[tr as usize][typ as usize] > 0 && !st.access[item as usize].is_empty() {
+                            if picks < ra.room[b] && (tr as usize) < left.len() && left[tr as usize][typ as usize] > 0 && !st.access[item as usize].is_empty() {
                                 left[tr as usize][typ as usize] -= 1;
                                 let cell = *st.access[item as usize].iter().min_by(|&&a, &&c| st.d(p.pos[b], a).partial_cmp(&st.d(p.pos[b], c)).unwrap()).unwrap();
                                 kept.push(Stop::P { typ, tr, item, cell });
@@ -3380,7 +3464,7 @@ impl Brain {
                         }
                     }
                 }
-                for tr in 0..ntr {
+                for tr in 0..ntr_all {
                     if held[b][tr] > 0 && !kept.contains(&Stop::L { tr: tr as u8 }) {
                         kept.push(Stop::L { tr: tr as u8 });
                     }
@@ -3430,7 +3514,7 @@ impl Brain {
                 ra.commit(b, stops);
             }
             let mut units = vec![];
-            for tr in 0..ntr {
+            for tr in 0..ntr_all {
                 for ty in 0..NT {
                     for _ in 0..left[tr][ty] {
                         units.push((tr as u8, ty as u8));
@@ -3694,14 +3778,18 @@ impl Brain {
                 }
             }
             let first_load = match self.routes[b].first() {
-                Some(Stop::L { tr }) if held[b][*tr as usize] > 0 => Some(*tr as usize),
+                Some(Stop::L { tr }) if (*tr as usize) < ntr && held[b][*tr as usize] > 0 => Some(*tr as usize),
                 _ => urgent[b],
             };
             if !self.plans[b].is_empty() && first_load.is_none() {
-                let (item0, ty, _tr) = self.plans[b][0];
+                let (item0, ty, ptr) = self.plans[b][0];
                 let adjacent = st.items_by_type[ty as usize].iter().copied().find(|&i| st.access[i].contains(&pb));
                 if let Some(it) = adjacent {
                     intents[b] = Intent::Act(Action::Pick(it));
+                    if ptr >= ntr && ptr < 2 * ntr {
+                        let g = self.solo_done[ptr - ntr];
+                        self.ph_hold[b].push((ty, ptr - ntr, g));
+                    }
                     self.plans[b].remove(0);
                     if matches!(self.routes[b].first(), Some(Stop::P { .. })) {
                         self.routes[b].remove(0);
@@ -3713,7 +3801,7 @@ impl Brain {
                 }
                 continue;
             }
-            if held[b].iter().any(|&n| n > 0) {
+            if held[b][..ntr].iter().any(|&n| n > 0) {
                 let tr = match first_load {
                     Some(t) => t,
                     None => {
