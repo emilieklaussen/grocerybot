@@ -703,6 +703,11 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   Ranked Easy with sampled futures (2026-11-21): 188, 182, 193, 195, 190, 196, 193, 183, **202**, 180 — mean
   190.2 (single beam 187.6 over 20 games), games 76–85 s; **new Easy best 202**. Best total now
   202 + 286 + 274 + 313 + 727 = **1802**.
+- ❌ Easy refinements on top of sampled futures (32 seeds; same-build baselines 188.2 / 190.0 — run-to-run
+  noise is ±1.5): score-sum voting over samples −0.9 ± 2.0; guessing a leaving truck's next order ≈ −1;
+  sampled trip lengths +1.8 ± 1.9; stable samples (fixed per truck until it completes) −1.7 ± 2.3, + trip
+  sampling −1.2 ± 2.3; ~2× compute (4 samples × 120 states, 0.17 s latency) −2.5 ± 2.1 (game ≤ 92 s).
+  The 3 × 80 × 40 default stays.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
