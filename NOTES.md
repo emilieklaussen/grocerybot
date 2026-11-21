@@ -716,6 +716,12 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
 - ❌ `BEAM_CB` (credit c / (1 + remaining items) per truck in the beam ranking): c 1 −0.6 ± 1.3, c 3 −1.6 ± 1.4.
 - Leaderboard Easy top-12 is 214–218 = each player's best game. With our ranked sd ≈ 6.5, a best of ~216 after
   a few hundred games corresponds to a mean near 199–200; ours is ~190.
+- Medium (2026-11-21): planner ignoring other bots with real collisions (`GB_NORES=1`): 29 vs 251 —
+  deadlocks. Non-progress rounds of bots with a goal on Medium are only ~70 of 900 per game (seeds 501/502),
+  so most of the +27 "no collisions" gain was bots sharing cells, not avoidable traffic.
+- ❌ Medium `GB_DBEAM=3` (each bot owns one truck and runs the Easy beam with sampled futures for it):
+  245 / 221 / 220 / 235 (mean 230) vs fleet 248 on seeds 501–504. Losing shared work costs more than the
+  stronger per-bot planner gains.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint

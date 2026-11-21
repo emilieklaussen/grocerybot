@@ -1233,8 +1233,24 @@ impl Solo {
         self.beam_path_t(st, pos, inv, back, need, ntypes, h, k, w_inv, trip, samples, None)
     }
 
+    /// Single-truck beam where truck slot 0 is the store's truck `own` (load cells remapped).
+    #[allow(clippy::too_many_arguments)]
+    fn beam_path_t1(&self, st: &Store, own: usize, pos: u16, inv: &[u8], back: &[i32], need: &[Option<Vec<i16>>], ntypes: usize,
+            h: i32, k: usize, w_inv: f64, trip: i32, samples: Option<&Vec<Vec<Vec<i16>>>>) -> (f64, Vec<SStop>, Vec<(SStop, f64)>) {
+        let (sc, path, pf) = self.beam_path_t_lc(st, &st.load_cells[own..own + 1], pos, inv, back, need, ntypes, h, k, w_inv, trip, samples, None);
+        let fix = |x: SStop| match x { SStop::L { cell, .. } => SStop::L { tr: own, cell }, o => o };
+        (sc, path.into_iter().map(fix).collect(), pf.into_iter().map(|(a, b)| (fix(a), b)).collect())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn beam_path_t(&self, st: &Store, pos: u16, inv: &[u8], back: &[i32], need: &[Option<Vec<i16>>], ntypes: usize,
+            h: i32, k: usize, w_inv: f64, trip: i32, samples: Option<&Vec<Vec<Vec<i16>>>>, trips: Option<&Vec<Vec<i32>>>)
+            -> (f64, Vec<SStop>, Vec<(SStop, f64)>) {
+        self.beam_path_t_lc(st, &st.load_cells, pos, inv, back, need, ntypes, h, k, w_inv, trip, samples, trips)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn beam_path_t_lc(&self, st: &Store, lcs: &[Vec<u16>], pos: u16, inv: &[u8], back: &[i32], need: &[Option<Vec<i16>>], ntypes: usize,
             h: i32, k: usize, w_inv: f64, trip: i32, samples: Option<&Vec<Vec<Vec<i16>>>>, trips: Option<&Vec<Vec<i32>>>)
             -> (f64, Vec<SStop>, Vec<(SStop, f64)>) {
         let ntr = back.len();
@@ -1323,7 +1339,7 @@ impl Solo {
                     if nhit == 0 {
                         continue;
                     }
-                    for &lc in &st.load_cells[tr] {
+                    for &lc in &lcs[tr] {
                         let d = st.d(s.pos, lc);
                         if d >= INF {
                             continue;
@@ -2662,6 +2678,108 @@ impl Brain {
         acts
     }
 
+    /// DBEAM: each bot owns one truck (bot i -> i-th truck by id) and runs the Easy beam with sampled
+    /// futures for that truck alone; movement by prioritized planning.
+    fn dbeam_step(&mut self, p: &Parsed, t0: Instant) -> Vec<Action> {
+        if self.solo.is_none() {
+            self.solo = Some(Solo::new(self.store.as_ref().unwrap(), &self.item_type));
+        }
+        let nb = p.pos.len();
+        let ntr = p.need.len();
+        let horizon = self.cfg.horizon as i64;
+        let st = self.store.as_ref().unwrap();
+        let ntypes = st.items_by_type.len().min(NT).min(64);
+        let mut sorted_ids: Vec<(i64, usize)> = st.truck_ids.iter().enumerate().map(|(k, &id)| (id, k)).collect();
+        sorted_ids.sort();
+        for &l in &p.req_len {
+            if l > 0 && !self.size_obs.contains(&l) {
+                self.size_obs.push(l);
+            }
+        }
+        let sizes = if self.size_obs.is_empty() { vec![3usize, 5] } else { self.size_obs.clone() };
+        let (lo, hi) = (*sizes.iter().min().unwrap(), *sizes.iter().max().unwrap());
+        let types: Vec<usize> = (0..ntypes).filter(|&t| !st.items_by_type[t].is_empty()).collect();
+        let mut intents = vec![Intent::Act(Action::Wait); nb];
+        for b in 0..nb {
+            let pb = p.pos[b];
+            let own = sorted_ids[(p.ids[b] as usize) % sorted_ids.len()].1;
+            if let Some(here) = st.here_truck(pb) {
+                if here == own && p.tstate[here] == "docked" {
+                    if let Some(nd) = p.need[here] {
+                        if p.inv_list[b].iter().any(|&ty| nd[ty as usize] > 0) {
+                            intents[b] = Intent::Act(Action::Load);
+                            continue;
+                        }
+                    }
+                }
+            }
+            let back: Vec<i32> = vec![if p.need[own].is_some() { p.ready[own] as i32 } else { p.rub[own] as i32 }];
+            let needv: Vec<Option<Vec<i16>>> = vec![p.need[own].map(|c| c[..ntypes].to_vec())];
+            let h = tune_i("BEAM_SH", 40).min((p.max_rounds - 1 - p.round).max(1)) as i32;
+            let samples_n = tune_i("BEAM_SAMPLES", 3) as usize;
+            let mut votes: Vec<(SStop, usize, f64)> = vec![];
+            for _ in 0..samples_n.max(1) {
+                let sm: Vec<Vec<Vec<i16>>> = vec![(0..6).map(|_| {
+                    let n = lo + self.rng.randrange(hi - lo + 1);
+                    let mut v = vec![0i16; ntypes];
+                    for _ in 0..n {
+                        v[types[self.rng.randrange(types.len())]] += 1;
+                    }
+                    v
+                }).collect()];
+                let st = self.store.as_ref().unwrap();
+                // Map the single-truck beam onto the real truck index for load cells.
+                let (sc, path, _) = self.solo.as_ref().unwrap().beam_path_t1(st, own, pb, &p.inv_list[b], &back, &needv, ntypes, h,
+                    tune_i("BEAM_SK", 80) as usize, tune_f("BEAM_W", 0.9), tune_i("BEAM_TRIP", 14) as i32, if samples_n > 0 { Some(&sm) } else { None });
+                if let Some(&f) = path.first() {
+                    let same = |a: &SStop, c: &SStop| match (a, c) {
+                        (SStop::P { item: i1, cell: c1 }, SStop::P { item: i2, cell: c2 }) => i1 == i2 && c1 == c2,
+                        (SStop::L { tr: t1, cell: c1 }, SStop::L { tr: t2, cell: c2 }) => t1 == t2 && c1 == c2,
+                        _ => false,
+                    };
+                    if let Some(v) = votes.iter_mut().find(|v| same(&v.0, &f)) { v.1 += 1; v.2 += sc; } else { votes.push((f, 1, sc)); }
+                }
+            }
+            votes.sort_by(|a, c| c.1.cmp(&a.1).then(c.2.partial_cmp(&a.2).unwrap()));
+            let st = self.store.as_ref().unwrap();
+            intents[b] = match votes.first().map(|v| v.0) {
+                None => Intent::Go { goals: vec![pb], hold: 2, rank: 4 },
+                Some(SStop::P { item, cell }) => {
+                    if pb == cell { Intent::Act(Action::Pick(item)) } else { Intent::Go { goals: vec![cell], hold: 2, rank: 1 } }
+                }
+                Some(SStop::L { cell, .. }) => {
+                    if st.load_cells[own].contains(&pb) {
+                        Intent::Go { goals: vec![pb], hold: horizon + 2, rank: 0 }
+                    } else {
+                        let r = p.ready[own];
+                        Intent::Go { goals: vec![cell], hold: f64::max(2.0, r + 2.0) as i64, rank: if r == 0.0 { 0 } else { 2 } }
+                    }
+                }
+            };
+        }
+        let movers: Vec<usize> = (0..nb).filter(|&b| matches!(intents[b], Intent::Go { .. })).collect();
+        for &b in &movers {
+            if let Intent::Go { rank, .. } = intents[b] {
+                self.starve[b] = if rank <= 1 { self.starve[b] + 1 } else { 0 };
+            }
+        }
+        let mut order_ids = movers.clone();
+        let key = |b: usize, s: &Brain| -> f64 {
+            let Intent::Go { rank, .. } = intents[b] else { return 0.0 };
+            rank as f64 - (s.stuck[b].min(12) as f64) / 3.0 - s.starve[b] as f64 / 4.0
+        };
+        order_ids.sort_by(|&a, &b| key(a, self).partial_cmp(&key(b, self)).unwrap().then(a.cmp(&b)));
+        let mut acts = vec![];
+        for _ in 0..4 {
+            let (a, failed) = self.plan_moves(p, &intents, &order_ids, t0);
+            acts = a;
+            let Some(f) = failed else { break };
+            order_ids.retain(|&x| x != f);
+            order_ids.insert(0, f);
+        }
+        acts
+    }
+
     fn jbeam_step(&mut self, p: &Parsed, t0: Instant) -> Vec<Action> {
         if self.solo.is_none() {
             self.solo = Some(Solo::new(self.store.as_ref().unwrap(), &self.item_type));
@@ -2812,6 +2930,8 @@ impl Brain {
             self.solo_step(&p)
         } else if tune_i("TEAMS", 0) > 0 && nb >= tune_i("TEAMS", 0) as usize {
             self.teams(&p, t0)
+        } else if nb <= tune_i("DBEAM", 0) as usize {
+            self.dbeam_step(&p, t0)
         } else if nb <= tune_i("JBEAM", 0) as usize {
             self.jbeam_step(&p, t0)
         } else if nb <= *SHARED {
