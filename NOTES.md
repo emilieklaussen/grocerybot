@@ -700,6 +700,9 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   501–532 **+2.6 ± 2.1** (5 × 50: +2.2; 8 × 40: +2.5); fresh seeds 601–632 **+4.2 ± 1.7**; vs Python
   planner +8.3 / +7.2. With 0.17 s simulated server time: 8 seeds mean 191.0, worst reply 238 ms, game
   83 s of 120. Guard: if the game is on pace for > 95 s, it falls back to the single beam.
+  Ranked Easy with sampled futures (2026-11-21): 188, 182, 193, 195, 190, 196, 193, 183, **202**, 180 — mean
+  190.2 (single beam 187.6 over 20 games), games 76–85 s; **new Easy best 202**. Best total now
+  202 + 286 + 274 + 313 + 727 = **1802**.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
