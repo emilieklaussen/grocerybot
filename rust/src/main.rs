@@ -1859,6 +1859,8 @@ struct Brain {
     plans: Vec<Vec<(usize, u8, usize)>>, // bot -> [(item, type, truck)]
     held_pref: Vec<Vec<((u8, usize), i32)>>,
     trip_obs: Vec<i32>,
+    solo_done: Vec<u32>,
+    solo_prev: Vec<String>,
     dodge: Vec<Option<(u16, i64)>>,
     dup: Vec<Option<(usize, u8)>>,
     team: Vec<Option<usize>>,
@@ -1910,6 +1912,8 @@ impl Brain {
             plans: vec![],
             held_pref: vec![],
             trip_obs: vec![],
+            solo_done: vec![],
+            solo_prev: vec![],
             dodge: vec![],
             dup: vec![],
             team: vec![],
@@ -1946,6 +1950,8 @@ impl Brain {
         self.plans = vec![vec![]; nb];
         self.held_pref = vec![vec![]; nb];
         self.trip_obs = vec![];
+        self.solo_done = vec![];
+        self.solo_prev = vec![];
         self.dodge = vec![None; nb];
         self.dup = vec![None; nb];
         self.team = vec![None; nb];
@@ -2272,15 +2278,33 @@ impl Brain {
                 let mut sums: Vec<(SStop, f64, usize)> = vec![];
                 let mut return_first: Option<SStop> = None;
                 let (tlo, thi) = (tune_i("TRIP_LO", 9) as usize, tune_i("TRIP_HI", 13) as usize);
-                for _ in 0..samples_n {
-                    let sm: Vec<Vec<Vec<i16>>> = (0..ntr).map(|_| (0..6).map(|_| {
-                        let n = lo + self.rng.randrange(hi - lo + 1);
-                        let mut v = vec![0i16; ntypes];
-                        for _ in 0..n {
-                            v[types[self.rng.randrange(types.len())]] += 1;
-                        }
-                        v
-                    }).collect()).collect();
+                // STABLE_SAMPLES: each sample's future orders for a truck stay fixed until that truck
+                // completes again (seeded by sample, truck and its completion count), so plans do not
+                // flicker between rounds.
+                if self.solo_done.len() != ntr {
+                    self.solo_done = vec![0; ntr];
+                    self.solo_prev = vec![String::new(); ntr];
+                }
+                for t in 0..ntr {
+                    if p.tstate[t] == "leaving" && self.solo_prev[t] != "leaving" {
+                        self.solo_done[t] += 1;
+                    }
+                    self.solo_prev[t] = p.tstate[t].clone();
+                }
+                let stable = tune_i("STABLE_SAMPLES", 0) == 1;
+                for si in 0..samples_n {
+                    let sm: Vec<Vec<Vec<i16>>> = (0..ntr).map(|t| {
+                        let mut r = Rng(0x9E37_79B9_7F4A_7C15 ^ ((si as u64 + 1) * 1_000_003) ^ ((t as u64 + 1) * 7919) ^ ((self.solo_done[t] as u64 + 1) * 104_729));
+                        (0..6).map(|_| {
+                            let rr = if stable { &mut r } else { &mut self.rng };
+                            let n = lo + rr.randrange(hi - lo + 1);
+                            let mut v = vec![0i16; ntypes];
+                            for _ in 0..n {
+                                v[types[rr.randrange(types.len())]] += 1;
+                            }
+                            v
+                        }).collect()
+                    }).collect();
                     let tv: Vec<Vec<i32>> = (0..ntr).map(|_| (0..6).map(|_| (tlo + self.rng.randrange(thi - tlo + 1)) as i32).collect()).collect();
                     let mut need_s = needv.clone();
                     let mut back_s = back.clone();
