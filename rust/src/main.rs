@@ -1238,12 +1238,20 @@ impl Solo {
             h: i32, k: usize, w_inv: f64, trip: i32, samples: Option<&Vec<Vec<Vec<i16>>>>, trips: Option<&Vec<Vec<i32>>>)
             -> (f64, Vec<SStop>, Vec<(SStop, f64)>) {
         let ntr = back.len();
+        let cb = tune_f("BEAM_CB", 0.0);
         let useful = |s: &BState| -> f64 {
             let mut u = 0.0;
             for i in 0..s.n {
                 let ty = s.inv[i] as usize;
                 if s.need.iter().any(|nd| nd.as_ref().map(|v| v[ty] > 0).unwrap_or(false)) {
                     u += 1.0;
+                }
+            }
+            if cb > 0.0 {
+                // BEAM_CB: credit trucks close to completion (the +5 is near).
+                for nd in s.need.iter().flatten() {
+                    let rem: i16 = nd.iter().map(|&x| x.max(0)).sum();
+                    u += cb / (1.0 + rem as f64);
                 }
             }
             u
