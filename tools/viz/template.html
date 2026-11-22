@@ -210,8 +210,8 @@ const INFO = {
   },
   nightmare: {
     name: "Nightmare", order: "4–7", away: "15–25", best: 727,
-    how: "Twenty robots, six trucks, 500 rounds (Rust bot). Same planner, with 2.5× planning time while the game clock allows and 40 randomized priority orders per round. Idle robots wait at central cells away from the outer columns.",
-    watch: "Traffic is the main loss here: with collisions switched off in our simulator the same planner reaches ~890 (trucks wait ~12 rounds instead of ~22), so watch the single-lane bay row, where robots walking between bays block each other. Tested and not used (all worse): a joint path planner (priority-based search), one-way and tolled bay row, robots kept to their own aisle (each aisle holds only 3–7 of the 21 item types, so aisle-bound robots sit idle while others are overloaded), and robots parked on the collision-free spawn tile.",
+    how: "Twenty robots, six trucks, 500 rounds (Rust bot). Regret-insertion task assignment with a little large-neighbourhood search (Chen et al. 2021), space-time A* with reservations and 40 randomized priority orders per round (Bennewitz, Burgard and Thrun 2002), 2.5× planning time while the game clock allows, idle robots parked at central cells. New (research: Chen, Harabor, Li and Stuckey, Traffic Flow Optimisation for Lifelong MAPF, AAAI 2024; CARVS waiting points): every round the distance table used for assignment and paths is rebuilt so a step costs one extra round for each robot planning to come the opposite way along it, and carriers wait on staging cells off the single-lane bay row until their truck is 2 rounds away. +31 points over 16 simulator games.",
+    watch: "Watch carriers hold back on cells just below the bay row and step up only as their truck arrives, and robots on the bay row and in the aisles avoid heading straight into oncoming traffic. Traffic is still the main loss: with collisions switched off (test tab) the planner would score ~890.",
   },
   nm_aisle: {
     name: "Test: one-way aisles", order: "4–7", away: "15–25", best: 727,
