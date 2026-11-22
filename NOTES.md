@@ -751,6 +751,11 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
 - ❌ Parking bots on the collision-exempt spawn tile for the whole game (`GB_RETIRE=1 GB_ACTIVE=n`; verified
   the parked bots never leave it): Nightmare 4 seeds n 16 647.5, 14 641.8, 12 608.2 (vs 684.5). Fewer bots
   on the floor lose more work than the lighter traffic gives back.
+- ❌ **Home aisles for picking (user idea, `GB_AISLE_W`)**: bot i's home aisle = i × aisles / bots (7 aisles,
+  ~3 bots each); a pick outside it costs AISLE_W in both the shelf-cell choice and the assignment. Nightmare
+  4 seeds: W 3 665.8, W 8 646.2, W 30 620.0 (vs 684.5). Each aisle reaches only 3–7 of the 21 types and each
+  type sits in ≤ 2 aisles, while an order spans ~5 types: aisle-bound bots idle while others are overloaded,
+  and the bay row stays shared anyway.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint

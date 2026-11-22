@@ -154,6 +154,8 @@ struct Store {
     parking_mask: Vec<bool>,
     load_row: Vec<bool>,
     roww: Vec<bool>, // ROW_W: cells whose horizontal moves cost extra in the distance table
+    aisle_of: Vec<i16>, // aisle index of walkable cells in shelf rows, -1 elsewhere
+    n_aisles: usize,
     central_park: Vec<u16>,
     central_mask: Vec<bool>,
     staging: Vec<Vec<u16>>,
@@ -249,8 +251,38 @@ impl Store {
             w, h, n, walk, nbrs, item_ids, item_ix, access, items_by_type, type_ix, truck_ix, truck_ids, load_cells,
             load_mask, spawn,
             parking: vec![], parking_mask: vec![], load_row: vec![], central_park: vec![], central_mask: vec![],
-            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![],
+            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![], aisle_of: vec![], n_aisles: 0,
         };
+        // Aisles: runs of walkable cells in rows that hold shelves, numbered by column (same columns in
+        // every shelf row); cross rows and the bay row belong to no aisle.
+        {
+            let mut shelf_row = vec![false; h as usize];
+            for item in state["items"].as_array().unwrap() {
+                let (_, y) = pt(&item["position"]);
+                shelf_row[y as usize] = true;
+            }
+            let mut col_group = vec![-1i16; w as usize];
+            let mut ng = 0i16;
+            if let Some(y0) = (0..h as usize).find(|&y| shelf_row[y]) {
+                let mut x = 0;
+                while x < w {
+                    if st.walk[(y0 as i32 * w + x) as usize] {
+                        while x < w && st.walk[(y0 as i32 * w + x) as usize] {
+                            col_group[x as usize] = ng;
+                            x += 1;
+                        }
+                        ng += 1;
+                    } else {
+                        x += 1;
+                    }
+                }
+            }
+            st.aisle_of = (0..n).map(|c| {
+                let (x, y) = ((c as i32) % w, (c as i32) / w);
+                if st.walk[c] && shelf_row[y as usize] { col_group[x as usize] } else { -1 }
+            }).collect();
+            st.n_aisles = ng as usize;
+        }
         // ROW_W: walking along the bay row costs ROW_W per step in the distance table.
         if tune_i("ROW_W", 1) > 1 {
             let rows: Vec<i32> = (0..n).filter(|&c| st.load_mask[c]).map(|c| c as i32 / w).collect();
@@ -581,6 +613,8 @@ struct Regret<'a> {
     tw: Vec<f64>,       // weight of each slot's completion time in the objective
     ph_from: usize,     // first phantom slot (= number of real trucks)
     ph_max: f64,        // phantom units are only inserted below this cost
+    aisle_home: Vec<i16>, // each bot's home aisle (-1 = none)
+    aisle_w: f64,         // AISLE_W: extra cost for a pick outside the bot's home aisle
 }
 
 static UNASSIGNED: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("UNASSIGNED", 400.0));
@@ -722,6 +756,15 @@ impl<'a> Regret<'a> {
         n
     }
 
+    /// AISLE_W cost of picking at `cell` for bot `bid` (0 inside its home aisle or on no aisle).
+    fn aisle_pen(&self, bid: usize, cell: u16) -> f64 {
+        if self.aisle_w <= 0.0 || self.aisle_home.is_empty() {
+            return 0.0;
+        }
+        let a = self.st.aisle_of[cell as usize];
+        if a >= 0 && a != self.aisle_home[bid] { self.aisle_w } else { 0.0 }
+    }
+
     fn pick_cell(&self, bid: usize, typ: u8, prev: u16, nxt: Option<u16>, tr: usize) -> Option<(u16, u16)> {
         let st = self.st;
         let mut best = (INF, None);
@@ -732,7 +775,8 @@ impl<'a> Regret<'a> {
                 let b = match nxt {
                     Some(nc) => st.d(cell, nc),
                     None => st.d_load(cell, self.lc_map[tr]).0,
-                } + if cong > 0.0 { cong * self.congestion(bid, cell) } else { 0.0 };
+                } + if cong > 0.0 { cong * self.congestion(bid, cell) } else { 0.0 }
+                  + self.aisle_pen(bid, cell);
                 if a + b < best.0 {
                     best = (a + b, Some((item as u16, cell)));
                 }
@@ -850,6 +894,11 @@ impl<'a> Regret<'a> {
             for new in self.insertions(bid, unit) {
                 let away = if self.home[bid] != unit.0 as usize { self.truck_w } else { 0.0 };
                 let mut d = self.objective_delta(bid, &new) + away;
+                if self.aisle_w > 0.0 {
+                    if let Some(Stop::P { cell, .. }) = new.iter().find(|s| matches!(s, Stop::P { tr, typ: ty, .. } if *tr == unit.0 && *ty == unit.1) && !self.routes[bid].contains(s)) {
+                        d += self.aisle_pen(bid, *cell);
+                    }
+                }
                 if *IDLE_BONUS > 0.0 && d < INF && self.routes[bid].is_empty() && self.base_load[bid] == 0 {
                     // IDLE_BONUS: prefer bots with nothing to do over detours by busy carriers.
                     d -= *IDLE_BONUS;
@@ -1724,6 +1773,8 @@ impl<'a> RollModel<'a> {
             tw: vec![1.0; ntr],
             ph_from: ntr,
             ph_max: 0.0,
+            aisle_home: vec![],
+            aisle_w: 0.0,
         };
         for b in 0..nb {
             let s0 = ra.initial(b);
@@ -3608,6 +3659,9 @@ impl Brain {
                 tw: (0..ntr_all).map(|t| if t < ntr { 1.0 } else { tune_f("PH_W", 0.3) }).collect(),
                 ph_from: ntr,
                 ph_max: tune_f("PH_MAX", 4.0),
+                // AISLE: bot i's home aisle = i x aisles / bots (spread evenly; user idea).
+                aisle_home: (0..nb).map(|b| if st.n_aisles > 0 { (b * st.n_aisles / nb) as i16 } else { -1 }).collect(),
+                aisle_w: tune_f("AISLE_W", 0.0),
             };
             let mut left: Vec<TC> = remaining.iter().map(|c| {
                 let mut x = *c;
