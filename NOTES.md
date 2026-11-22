@@ -814,6 +814,9 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   **new best 757** (was 727). Games 122–132 s of 300. Best total now 202 + 286 + 274 + 313 + 757 = **1832**.
   Same on other stores (32 seeds): Expert MARGIN 2 + TRAFFIC +0.5 ± 5.4, MARGIN 4 + TRAFFIC +5.0 ± 6.2; Hard
   MARGIN 2 + TRAFFIC −3.3 ± 5.3. Kept Nightmare-only.
+  Nightmare tuning vs shipped (16 seeds, 720.2): MARGIN 1 −11.8 ± 14.7, MARGIN 0 −11.1 ± 14.9, TRAFFIC_C 2
+  −15.7 ± 19.5 — shipped settings stay. `NOCUT` (no parking/staging on articulation points of the floor,
+  CARVS): Nightmare has none (every cell has a detour), so it is a no-op there.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint

@@ -364,7 +364,48 @@ impl Store {
             }
         }
         let walk_cells: Vec<u16> = (0..n).filter(|&c| st.walk[c]).map(|c| c as u16).collect();
-        let mut parking: Vec<u16> = walk_cells.iter().copied().filter(|&c| !near(c as i32 / w) && !access_mask[c as usize]).collect();
+        // NOCUT (CARVS waiting points): articulation points of the walkable grid (cells whose occupation
+        // disconnects the floor) are never used for parking or staging.
+        let cut: Vec<bool> = if tune_i("NOCUT", 0) == 1 {
+            let mut disc = vec![u32::MAX; n];
+            let mut low = vec![0u32; n];
+            let mut ap = vec![false; n];
+            let mut timer = 0u32;
+            for &root in &walk_cells {
+                if disc[root as usize] != u32::MAX { continue; }
+                // iterative DFS: (node, parent, next neighbour index)
+                let mut stack: Vec<(u16, i32, usize)> = vec![(root, -1, 0)];
+                disc[root as usize] = timer; low[root as usize] = timer; timer += 1;
+                let mut root_children = 0;
+                while let Some(&mut (v, parent, ref mut i)) = stack.last_mut() {
+                    let nb_v = &st.nbrs[v as usize];
+                    if *i < nb_v.len() {
+                        let u = nb_v[*i];
+                        *i += 1;
+                        if disc[u as usize] == u32::MAX {
+                            disc[u as usize] = timer; low[u as usize] = timer; timer += 1;
+                            if parent < 0 { root_children += 1; }
+                            stack.push((u, v as i32, 0));
+                        } else if u as i32 != parent {
+                            low[v as usize] = low[v as usize].min(disc[u as usize]);
+                        }
+                    } else {
+                        stack.pop();
+                        if let Some(&(pv, _, _)) = stack.last() {
+                            low[pv as usize] = low[pv as usize].min(low[v as usize]);
+                            if stack.len() > 1 && low[v as usize] >= disc[pv as usize] {
+                                ap[pv as usize] = true;
+                            }
+                        }
+                    }
+                }
+                if root_children > 1 { ap[root as usize] = true; }
+            }
+            ap
+        } else {
+            vec![false; n]
+        };
+        let mut parking: Vec<u16> = walk_cells.iter().copied().filter(|&c| !near(c as i32 / w) && !access_mask[c as usize] && !cut[c as usize]).collect();
         if parking.len() < nb + 4 {
             parking = walk_cells.iter().copied().filter(|&c| !near(c as i32 / w)).collect();
             if parking.is_empty() {
@@ -414,7 +455,7 @@ impl Store {
             !open(x - 1) && !open(x + 1)
         };
         let stage_pool: Vec<u16> = if cfg.stage_near {
-            walk_cells.iter().copied().filter(|&c| !st.load_row[c as usize] && !narrow(c as usize) && Some(c) != st.spawn).collect()
+            walk_cells.iter().copied().filter(|&c| !st.load_row[c as usize] && !narrow(c as usize) && Some(c) != st.spawn && !cut[c as usize]).collect()
         } else {
             parking.clone()
         };
