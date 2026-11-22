@@ -748,6 +748,9 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   infeasible branches 492 / 500 (≤ 0.25 s per round). Nightmare 4 seeds vs 684.5: window 8 612.2, 14 665.5,
   18 680.5. Collision-free plans over a short window are myopic; with the full window it matches the
   existing prioritized planning with random restarts. No gain.
+- ❌ Parking bots on the collision-exempt spawn tile for the whole game (`GB_RETIRE=1 GB_ACTIVE=n`; verified
+  the parked bots never leave it): Nightmare 4 seeds n 16 647.5, 14 641.8, 12 608.2 (vs 684.5). Fewer bots
+  on the floor lose more work than the lighter traffic gives back.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
