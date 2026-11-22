@@ -186,7 +186,7 @@ footer { color: var(--muted); font-size: 13px; max-width: 80ch; }
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const DATA = JSON.parse(document.getElementById("data").textContent);
-const STORES = ["easy", "medium", "hard", "expert", "nightmare", "nm_aisle", "nm_spawn", "nm_pbs", "nm_nocoll", "nm_loop"];
+const STORES = ["easy", "medium", "hard", "expert", "nightmare", "nm_aisle", "nm_spawn", "nm_pbs", "nm_nocoll"];
 const INFO = {
   easy: {
     name: "Easy", order: "3–4", away: "6–10", best: 202,
@@ -232,11 +232,6 @@ const INFO = {
     name: "Test: no collisions", order: "4–7", away: "15–25", best: 727,
     how: "NOT POSSIBLE IN REAL GAMES (the server blocks moves into occupied cells). Our simulator with collisions switched off and the planner ignoring other robots, to measure what traffic costs: seed 501 scored 890 vs 668, trucks waited ~12 rounds instead of ~22.",
     watch: "Robots walk straight through each other (several can share a cell), especially on the bay row: this is the gap between our bot and a traffic-free world.",
-  },
-  nm_loop: {
-    name: "Test: conveyor loops", order: "4–7", away: "15–25", best: 727,
-    how: "USER IDEA, shown on one game (not benchmarked). Five small one-way loops that never share a cell (arrows), each over two neighbouring aisles: up one aisle to the bay row, along the bay row past its truck(s), down the other aisle and back along the very bottom row (x = 1 & 5: T0; 9 & 13: T1, T2; 14 & 18: T2, T3; 22 & 23: T4; 27 & 28: T5; about 40 cells each). Robots are split between loops by loop length, leave the start tile one every 5 rounds and first walk straight to their own starting point on their loop; on the loop they keep at least 8 cells to the robot ahead. A robot unloads on a docked truck's load cell when it carries something that truck needs, and picks only what the next truck ahead on its loop still needs (minus what other robots heading for that truck already carry). No stock items.",
-    watch: "Laps are short, so each robot passes its loop's truck(s) often, and robots on different loops never meet. But a loop can only fetch the item types stored along its own two aisles, so a truck's order is usually missing types that live in other loops' aisles.",
   },
 };
 function truckColor(k) { return `hsl(${(k * 60 + 15) % 360} 70% 40%)`; }
@@ -329,19 +324,6 @@ function draw(f) {
       const cx = x * cell + cell / 2, cy = top + y * cell + cell / 2, s = cell * 0.18;
       ctx.beginPath();
       ctx.moveTo(cx - s, cy - d * s * 0.7); ctx.lineTo(cx + s, cy - d * s * 0.7); ctx.lineTo(cx, cy + d * s * 0.9);
-      ctx.closePath(); ctx.fill();
-    });
-  }
-  // loop arrows (conveyor test): small triangle pointing to the next cell
-  if (G.arrows) {
-    ctx.fillStyle = css("--muted");
-    G.arrows.forEach(([x, y, dx, dy]) => {
-      const cx = x * cell + cell / 2, cy = top + y * cell + cell / 2, s = cell * 0.17;
-      const px = -dy, py = dx; // perpendicular
-      ctx.beginPath();
-      ctx.moveTo(cx + dx * s * 1.1, cy + dy * s * 1.1);
-      ctx.lineTo(cx - dx * s * 0.7 + px * s, cy - dy * s * 0.7 + py * s);
-      ctx.lineTo(cx - dx * s * 0.7 - px * s, cy - dy * s * 0.7 - py * s);
       ctx.closePath(); ctx.fill();
     });
   }
