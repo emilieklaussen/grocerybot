@@ -3164,7 +3164,17 @@ impl Brain {
         let (yb, yret) = (h - 3, h - 2);
         let cell = |x: i32, y: i32| (y * w + x) as u16;
         // LOOP_SPLIT: two disjoint loops (left / right halves of the lanes, each an even count).
-        let groups: Vec<Vec<i32>> = if tune_i("LOOP_SPLIT", 0) == 1 && all_lanes.len() >= 4 {
+        let gsize = tune_i("LOOP_GROUP", 0) as usize;
+        let groups: Vec<Vec<i32>> = if gsize >= 2 {
+            // LOOP_GROUP: many small loops, each over gsize neighbouring lanes (even count).
+            let g = gsize & !1;
+            let mut out: Vec<Vec<i32>> = all_lanes.chunks(g).map(|c| c.to_vec()).collect();
+            if out.last().map(|c| c.len() < 2).unwrap_or(false) {
+                let extra = out.pop().unwrap();
+                out.last_mut().unwrap().extend(extra);
+            }
+            out
+        } else if tune_i("LOOP_SPLIT", 0) == 1 && all_lanes.len() >= 4 {
             let mut k = all_lanes.len() / 2;
             if k % 2 == 1 { k -= 1; }
             vec![all_lanes[..k].to_vec(), all_lanes[k..].to_vec()]
