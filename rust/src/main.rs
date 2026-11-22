@@ -157,6 +157,7 @@ struct Store {
     aisle_of: Vec<i16>, // aisle index of walkable cells in shelf rows, -1 elsewhere
     vdir: Vec<i8>,      // AISLE_DIR: allowed vertical direction in aisle cells (+1 down, -1 up, 0 free)
     circ: Vec<(u16, u16)>, // CIRCULATE: one-way aisle segments away from the bay row: (entry, exit)
+    traffic: Vec<u16>,     // TRAFFIC: extra cost of a step out of cell c in direction d (index c*4+d)
     seg_of: Vec<i16>,      // segment index of a cell, -1 if none
     dir_pen: u16,
     n_aisles: usize,
@@ -255,7 +256,7 @@ impl Store {
             w, h, n, walk, nbrs, item_ids, item_ix, access, items_by_type, type_ix, truck_ix, truck_ids, load_cells,
             load_mask, spawn,
             parking: vec![], parking_mask: vec![], load_row: vec![], central_park: vec![], central_mask: vec![],
-            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![], aisle_of: vec![], n_aisles: 0, vdir: vec![], dir_pen: 0, circ: vec![], seg_of: vec![],
+            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![], aisle_of: vec![], n_aisles: 0, vdir: vec![], dir_pen: 0, circ: vec![], seg_of: vec![], traffic: vec![],
         };
         // Aisles: runs of walkable cells in rows that hold shelves, numbered by column (same columns in
         // every shelf row); cross rows and the bay row belong to no aisle.
@@ -496,7 +497,52 @@ impl Store {
                 wgt += self.dir_pen;
             }
         }
+        if !self.traffic.is_empty() {
+            wgt += self.traffic[a as usize * 4 + Store::dir_of(self.w, a, b)];
+        }
         wgt
+    }
+
+    /// Direction index of a step a -> b: 0 up, 1 down, 2 left, 3 right.
+    fn dir_of(w: i32, a: u16, b: u16) -> usize {
+        let d = b as i32 - a as i32;
+        if d == -w { 0 } else if d == w { 1 } else if d == -1 { 2 } else { 3 }
+    }
+
+    /// TRAFFIC (Chen et al. AAAI 2024, congestion-aware guide paths): rebuild the distance table with
+    /// step costs that grow with the robots' planned flow: f_w per planned visit of the target cell and
+    /// c_w per planned move in the opposite direction on the same edge.
+    fn set_traffic(&mut self, paths: &[Vec<u16>], horizon: usize, f_w: f64, c_w: f64) {
+        let n = self.n;
+        let mut visits = vec![0.0f64; n];
+        let mut moves = vec![0.0f64; n * 4];
+        for path in paths {
+            for i in 1..path.len().min(horizon + 1) {
+                visits[path[i] as usize] += 1.0;
+                if path[i] != path[i - 1] {
+                    moves[path[i - 1] as usize * 4 + Store::dir_of(self.w, path[i - 1], path[i])] += 1.0;
+                }
+            }
+        }
+        let mut tr = vec![0u16; n * 4];
+        for a in 0..n {
+            for &b in &self.nbrs[a] {
+                let d = Store::dir_of(self.w, a as u16, b);
+                let back = Store::dir_of(self.w, b, a as u16);
+                let x = f_w * visits[b as usize] + c_w * moves[b as usize * 4 + back];
+                tr[a * 4 + d] = x.round().min(200.0) as u16;
+            }
+        }
+        self.traffic = tr;
+        let mut dist = vec![UNREACH; n * n];
+        for s in 0..n {
+            if self.walk[s] {
+                let row = self.dijkstra(&[s as u16], true);
+                dist[s * n..(s + 1) * n].copy_from_slice(&row);
+            }
+        }
+        self.dist = dist;
+        self.set_cache.borrow_mut().clear();
     }
 
     /// Dijkstra with step_w. forward: distances from sources; else distances to sources.
@@ -524,7 +570,7 @@ impl Store {
     }
 
     fn bfs(&self, sources: &[u16]) -> Vec<u16> {
-        if !self.vdir.is_empty() {
+        if !self.vdir.is_empty() || !self.traffic.is_empty() {
             // Directed: distances from each cell TO the sources (used for goal sets and heuristics).
             return self.dijkstra(sources, false);
         }
@@ -2045,6 +2091,8 @@ struct Brain {
     plans: Vec<Vec<(usize, u8, usize)>>, // bot -> [(item, type, truck)]
     held_pref: Vec<Vec<((u8, usize), i32)>>,
     trip_obs: Vec<i32>,
+    cur_paths: Vec<Vec<u16>>,  // paths of the latest plan_moves call
+    flow_paths: Vec<Vec<u16>>, // paths of the executed plan (input to TRAFFIC next round)
     last_seg: Vec<i16>,
     ph_hold: Vec<Vec<(u8, usize, u32)>>, // guessed (phantom) items carried: (type, truck, truck generation)
     solo_done: Vec<u32>,
@@ -2100,6 +2148,8 @@ impl Brain {
             plans: vec![],
             held_pref: vec![],
             trip_obs: vec![],
+            cur_paths: vec![],
+            flow_paths: vec![],
             last_seg: vec![],
             ph_hold: vec![],
             solo_done: vec![],
@@ -2140,6 +2190,8 @@ impl Brain {
         self.plans = vec![vec![]; nb];
         self.held_pref = vec![vec![]; nb];
         self.trip_obs = vec![];
+        self.cur_paths = vec![];
+        self.flow_paths = vec![];
         self.last_seg = vec![-1; nb];
         self.ph_hold = vec![vec![]; nb];
         self.solo_done = vec![];
@@ -2369,6 +2421,7 @@ impl Brain {
         }
         let mut failed = None;
         self.plan_cost = 0.0;
+        self.cur_paths = vec![vec![]; nb];
         let mut goal_mask = vec![false; n];
         for &b in order {
             let pb = p.pos[b];
@@ -2398,6 +2451,7 @@ impl Brain {
                     self.plan_cost += weight * (used + hd(end));
                     res.add(b as i32, &path, *hold, horizon);
                     acts[b] = self.move_to(path[0], path[1]);
+                    self.cur_paths[b] = path.clone();
                 }
                 _ => {
                     if failed.is_none() && !(res.can_be(b as i32, pb, 1) && res.can_be(b as i32, pb, 2)) {
@@ -3561,6 +3615,11 @@ impl Brain {
         let horizon = self.cfg.horizon as i64;
         let need = &p.need;
         let mut remaining: Vec<TC> = need.iter().map(|n| n.unwrap_or([0; NT])).collect();
+        if tune_i("TRAFFIC", 0) == 1 && !self.flow_paths.is_empty() {
+            let (fw, cw, th) = (tune_f("TRAFFIC_F", 1.0), tune_f("TRAFFIC_C", 3.0), tune_i("TRAFFIC_H", 10) as usize);
+            let paths = self.flow_paths.clone();
+            self.store.as_mut().unwrap().set_traffic(&paths, th, fw, cw);
+        }
         // Observed trip lengths and order sizes feed the rollout model (ROLL).
         if self.last_tstate.len() != ntr {
             self.last_tstate = vec![String::new(); ntr];
@@ -4385,6 +4444,7 @@ impl Brain {
         // Randomized priority orders (Bennewitz, Burgard & Thrun, RAS 2002): try perturbed
         // orders and keep the joint plan with the lowest weighted arrival estimate.
         let mut best_cost = self.plan_cost;
+        let mut best_paths = self.cur_paths.clone();
         let tries = if nb >= self.cfg.pp_min_bots && !order.is_empty() { self.cfg.pp_tries } else { 0 };
         for _ in 0..tries {
             if t0.elapsed().as_secs_f64() > self.cfg.pp_budget {
@@ -4402,8 +4462,10 @@ impl Brain {
                 best_cost = self.plan_cost;
                 acts = a2;
                 order = alt;
+                best_paths = self.cur_paths.clone();
             }
         }
+        self.flow_paths = best_paths;
         if tune_i("PBS", 0) == 1 {
             let dl = self.cfg.pp_budget + tune_f("PBS_BUDGET", 0.25);
             if let Some((a3, c3)) = self.pbs_moves(p, &intents, t0, dl) {
