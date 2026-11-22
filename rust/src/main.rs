@@ -155,6 +155,8 @@ struct Store {
     load_row: Vec<bool>,
     roww: Vec<bool>, // ROW_W: cells whose horizontal moves cost extra in the distance table
     aisle_of: Vec<i16>, // aisle index of walkable cells in shelf rows, -1 elsewhere
+    vdir: Vec<i8>,      // AISLE_DIR: allowed vertical direction in aisle cells (+1 down, -1 up, 0 free)
+    dir_pen: u16,
     n_aisles: usize,
     central_park: Vec<u16>,
     central_mask: Vec<bool>,
@@ -251,7 +253,7 @@ impl Store {
             w, h, n, walk, nbrs, item_ids, item_ix, access, items_by_type, type_ix, truck_ix, truck_ids, load_cells,
             load_mask, spawn,
             parking: vec![], parking_mask: vec![], load_row: vec![], central_park: vec![], central_mask: vec![],
-            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![], aisle_of: vec![], n_aisles: 0,
+            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![], aisle_of: vec![], n_aisles: 0, vdir: vec![], dir_pen: 0,
         };
         // Aisles: runs of walkable cells in rows that hold shelves, numbered by column (same columns in
         // every shelf row); cross rows and the bay row belong to no aisle.
@@ -282,6 +284,33 @@ impl Store {
                 if st.walk[c] && shelf_row[y as usize] { col_group[x as usize] } else { -1 }
             }).collect();
             st.n_aisles = ng as usize;
+            // AISLE_DIR: one-way aisles for a circular flow. 1-wide aisles alternate down / up; in a wider
+            // aisle the left lane runs down and the right lane up.
+            let pen = tune_i("AISLE_DIR", 0);
+            if pen > 0 {
+                st.dir_pen = pen as u16;
+                let mut groups: Vec<(i32, i32)> = vec![];
+                for x in 0..w {
+                    let g = col_group[x as usize];
+                    if g < 0 { continue; }
+                    if groups.len() <= g as usize { groups.push((x, x)); } else { groups[g as usize].1 = x; }
+                }
+                let mut single = 0;
+                let mut col_dir = vec![0i8; w as usize];
+                for &(x0, x1) in &groups {
+                    if x0 == x1 {
+                        col_dir[x0 as usize] = if single % 2 == 0 { 1 } else { -1 };
+                        single += 1;
+                    } else {
+                        col_dir[x0 as usize] = 1;
+                        col_dir[x1 as usize] = -1;
+                    }
+                }
+                if tune_i("AISLE_FLIP", 0) == 1 {
+                    col_dir.iter_mut().for_each(|d| *d = -*d);
+                }
+                st.vdir = (0..n).map(|c| if st.aisle_of[c] >= 0 { col_dir[(c as i32 % w) as usize] } else { 0 }).collect();
+            }
         }
         // ROW_W: walking along the bay row costs ROW_W per step in the distance table.
         if tune_i("ROW_W", 1) > 1 {
@@ -292,7 +321,7 @@ impl Store {
         let mut dist = vec![UNREACH; n * n];
         for s in 0..n {
             if st.walk[s] {
-                let row = st.bfs(&[s as u16]);
+                let row = if st.vdir.is_empty() { st.bfs(&[s as u16]) } else { st.dijkstra(&[s as u16], true) };
                 dist[s * n..(s + 1) * n].copy_from_slice(&row);
             }
         }
@@ -428,7 +457,51 @@ impl Store {
         k
     }
 
+    /// Cost of one step a -> b in the distance table (ROW_W bay-row weight, AISLE_DIR wrong-way penalty).
+    fn step_w(&self, a: u16, b: u16) -> u16 {
+        let mut wgt = 1u16;
+        if !self.roww.is_empty() && self.roww[a as usize] && self.roww[b as usize] {
+            wgt = tune_i("ROW_W", 1) as u16;
+        }
+        if !self.vdir.is_empty() {
+            let d = self.vdir[a as usize];
+            let dy = (b as i32 / self.w) - (a as i32 / self.w);
+            if d != 0 && dy != 0 && dy != d as i32 {
+                wgt += self.dir_pen;
+            }
+        }
+        wgt
+    }
+
+    /// Dijkstra with step_w. forward: distances from sources; else distances to sources.
+    fn dijkstra(&self, sources: &[u16], forward: bool) -> Vec<u16> {
+        let mut dist = vec![UNREACH; self.n];
+        let mut heap = BinaryHeap::new();
+        for &s in sources {
+            dist[s as usize] = 0;
+            heap.push(std::cmp::Reverse((0u16, s)));
+        }
+        while let Some(std::cmp::Reverse((d, c))) = heap.pop() {
+            if d > dist[c as usize] {
+                continue;
+            }
+            for &nb in &self.nbrs[c as usize] {
+                let wgt = if forward { self.step_w(c, nb) } else { self.step_w(nb, c) };
+                let nd = d.saturating_add(wgt);
+                if nd < dist[nb as usize] {
+                    dist[nb as usize] = nd;
+                    heap.push(std::cmp::Reverse((nd, nb)));
+                }
+            }
+        }
+        dist
+    }
+
     fn bfs(&self, sources: &[u16]) -> Vec<u16> {
+        if !self.vdir.is_empty() {
+            // Directed: distances from each cell TO the sources (used for goal sets and heuristics).
+            return self.dijkstra(sources, false);
+        }
         if !self.roww.is_empty() {
             // Dijkstra with ROW_W-cost moves along the bay row.
             let rw = tune_i("ROW_W", 1) as u16;
@@ -2197,7 +2270,7 @@ impl Brain {
                     continue;
                 }
                 // Waiting now costs a little more than waiting later.
-                let mut cost = if nc == c { 1.0 + 0.02 * (horizon - t) as f64 } else { 1.0 };
+                let mut cost = if nc == c { 1.0 + 0.02 * (horizon - t) as f64 } else { st.step_w(c, nc) as f64 };
                 if st.load_row[nc as usize] && !goal_mask[nc as usize] {
                     cost += self.cfg.row_tax; // keep through-traffic off the bay row
                     // ONEWAY: the bay row is eastbound; a westward step costs extra (except onto a goal).

@@ -756,6 +756,11 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   4 seeds: W 3 665.8, W 8 646.2, W 30 620.0 (vs 684.5). Each aisle reaches only 3–7 of the 21 types and each
   type sits in ≤ 2 aisles, while an order spans ~5 types: aisle-bound bots idle while others are overloaded,
   and the bay row stays shared anyway.
+- ❌ **One-way aisles for a circular flow (user idea, `GB_AISLE_DIR=P`)**: 1-wide aisles alternate down / up,
+  2-wide aisles run down on the left lane and up on the right; a wrong-way step costs P extra in both the
+  directed distance table (all-pairs Dijkstra; goal distances on the reversed graph) and A*. Nightmare 4 seeds
+  vs 684.5: P 3 644.5, P 10 643.5, P 10 flipped 631.2, P 10 + home aisles (AISLE_W 3) 618.0. Shown in the
+  replay page's "own aisles, one-way" tab (seed 3: 655 vs 673).
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint

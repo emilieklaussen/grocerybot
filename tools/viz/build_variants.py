@@ -6,7 +6,7 @@ exec(src)
 D = "/tmp/claude-0/-home-user-grocerybot/151103a2-3b2f-582e-afed-361653b2c138/scratchpad/viz/"
 BOT = ["/home/user/grocerybot/rust/target/release/grocerybot"]
 VARIANTS = {
-    "nm_aisle": {"GB_AISLE_W": "8"},
+    "nm_aisle": {"GB_AISLE_W": "3", "GB_AISLE_DIR": "10"},
     "nm_spawn": {"GB_RETIRE": "1", "GB_ACTIVE": "14"},
     "nm_pbs": {"GB_PBS": "1", "GB_PBS_NODES": "2000", "GB_PBS_W": "8"},
     "nm_nocoll": {"GB_NORES": "1", "SIM_NOCOLL": "1"},

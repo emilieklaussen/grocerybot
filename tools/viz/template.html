@@ -214,9 +214,9 @@ const INFO = {
     watch: "Traffic is the main loss here: with collisions switched off in our simulator the same planner reaches ~890 (trucks wait ~12 rounds instead of ~22), so watch the single-lane bay row, where robots walking between bays block each other. Tested and not used (all worse): a joint path planner (priority-based search), one-way and tolled bay row, robots kept to their own aisle (each aisle holds only 3–7 of the 21 item types, so aisle-bound robots sit idle while others are overloaded), and robots parked on the collision-free spawn tile.",
   },
   nm_aisle: {
-    name: "Test: own aisles", order: "4–7", away: "15–25", best: 727,
-    how: "TESTED, NOT USED. Nightmare with each robot given a home aisle (20 robots over 7 aisles, about 3 each); picking from another aisle costs 8 extra in the planner. 4-game simulator average 646 vs 684.5 for the current bot (a light cost of 3 gave 666, a strict 30 gave 620).",
-    watch: "Watch robots in the same aisle queue for the few item types their aisle holds (each aisle reaches only 3–7 of the 21 types), while robots of aisles whose types are not wanted stand idle. The bay row is as busy as before.",
+    name: "Test: own aisles, one-way", order: "4–7", away: "15–25", best: 727,
+    how: "TESTED, NOT USED. Each robot has a home aisle (picking elsewhere costs 3 extra), and aisles are one-way for a circular flow: single-lane aisles alternate down / up, two-lane aisles run down on the left lane and up on the right (going the wrong way costs 10 extra steps, also in the planner's distances). 4-game simulator averages vs 684.5 for the current bot: one-way alone 644 (penalty 3 or 10), flipped directions 631, one-way + home aisles 618; home aisles alone 666 (light) to 620 (strict).",
+    watch: "Robots now loop: down one aisle, along a cross row, up another. Head-on meetings in aisles mostly vanish, but trips get longer (an item near the bay may need a detour round the loop), each aisle still holds only a few of the 21 item types, and the bay row is as busy as before.",
   },
   nm_spawn: {
     name: "Test: spawn parking", order: "4–7", away: "15–25", best: 727,
