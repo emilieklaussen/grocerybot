@@ -2049,7 +2049,9 @@ struct Brain {
     loop_idx: Vec<i32>,
     loop_len: usize,
     loop_lens: Vec<usize>,
+    loop_joined: Vec<bool>,
     loop_id: Vec<i8>,
+    loop_seqs: Vec<Vec<u16>>,
     last_seg: Vec<i16>,
     ph_hold: Vec<Vec<(u8, usize, u32)>>, // guessed (phantom) items carried: (type, truck, truck generation)
     solo_done: Vec<u32>,
@@ -2109,7 +2111,9 @@ impl Brain {
             loop_idx: vec![],
             loop_len: 0,
             loop_lens: vec![],
+            loop_joined: vec![],
             loop_id: vec![],
+            loop_seqs: vec![],
             last_seg: vec![],
             ph_hold: vec![],
             solo_done: vec![],
@@ -2154,7 +2158,9 @@ impl Brain {
         self.loop_idx = vec![];
         self.loop_len = 0;
         self.loop_lens = vec![];
+        self.loop_joined = vec![];
         self.loop_id = vec![];
+        self.loop_seqs = vec![];
         self.last_seg = vec![-1; nb];
         self.ph_hold = vec![vec![]; nb];
         self.solo_done = vec![];
@@ -3166,6 +3172,7 @@ impl Brain {
         let mut idx = vec![-1i32; n];
         let mut lid = vec![-1i8; n];
         let mut lens = vec![];
+        let mut seqs: Vec<Vec<u16>> = vec![];
         for (gi, lanes0) in groups.iter().enumerate() {
         let mut lanes = lanes0.clone();
         let mut seq: Vec<u16> = vec![];
@@ -3201,9 +3208,11 @@ impl Brain {
         }
         log(&format!("loop {}: {} cells, lanes {:?}", gi, seq.len(), lanes));
         lens.push(seq.len());
+        seqs.push(seq.clone());
         }
         self.loop_len = lens[0];
         self.loop_lens = lens;
+        self.loop_seqs = seqs;
         self.loop_id = lid;
         self.loop_next = next;
         self.loop_idx = idx;
@@ -3263,12 +3272,39 @@ impl Brain {
                 }
                 released += 1;
             }
+            // LOOP_DISPERSE: after leaving spawn each bot first walks straight to its own start cell,
+            // spread evenly along its loop, then joins the flow.
+            if tune_i("LOOP_DISPERSE", 0) == 1 && Some(pb) != st.spawn {
+                if self.loop_joined.len() != nb {
+                    self.loop_joined = vec![false; nb];
+                }
+                if !self.loop_joined[b] && (self.stuck[b] > 3 || self.loop_id[pb as usize] < 0 && false) {
+                    self.loop_joined[b] = self.loop_id[pb as usize] == my_loop[b]; // give up: join here
+                }
+                if !self.loop_joined[b] {
+                    let l = my_loop[b] as usize;
+                    let mates: Vec<usize> = (0..nb).filter(|&o| my_loop[o] as usize == l).collect();
+                    let k = mates.iter().position(|&o| o == b).unwrap_or(0);
+                    let seq = &self.loop_seqs[l];
+                    let target = seq[(k * seq.len() / mates.len().max(1)) % seq.len()];
+                    if pb == target {
+                        self.loop_joined[b] = true;
+                    } else {
+                        let dm = st.dist_to_set(&[target]);
+                        let d0 = dm[pb as usize];
+                        let occupied = |c: u16| (0..nb).any(|o| o != b && p.pos[o] == c);
+                        let step = st.nbrs[pb as usize].iter().copied().filter(|&c| dm[c as usize] < d0 && !occupied(c)).next();
+                        if let Some(c) = step { acts[b] = self.move_to(pb, c); }
+                        continue;
+                    }
+                }
+            }
             if gap_min > 0 && on_loop[b] >= 0 {
                 let me = on_loop[b];
                 let ll = self.loop_lens[my_loop[b] as usize] as i32;
                 let ahead = (0..nb).filter(|&o| o != b && on_loop[o] >= 0 && my_loop[o] == my_loop[b]).map(|o| (on_loop[o] - me).rem_euclid(ll)).filter(|&g| g > 0).min();
                 if let Some(g) = ahead {
-                    if g < gap_min {
+                    if g < gap_min && self.stuck[b] <= 3 {
                         // Still allowed to load/pick in place below; only forward moves are held back.
                         let hold_back = true;
                         let _ = hold_back;

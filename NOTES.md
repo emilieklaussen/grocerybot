@@ -787,6 +787,11 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   (x 1, 5, 9, 13; trucks T0–T2) and a right loop (x 14–28; T2–T5), each a serpentine with its own return
   along the bottom row; bots split by loop length; spacing and stock as above. Not benchmarked (user rule);
   one replay on the page (seed 3: 47).
+- Conveyor start (user idea, "send them out twice as fast, each its own way"; trucks themselves cannot be
+  sped up): bots leave spawn every 5 rounds (`LOOP_RELEASE=5`) and first walk straight to their own start
+  cell, spread evenly along their loop (`LOOP_DISPERSE=1`), then join the flow. First recording deadlocked
+  (score 4: bots whose start cell was blocked never joined; spacing waits then spread round the loops); fixed
+  by letting a bot stuck for > 3 rounds join where it is / move on despite the gap. One replay (seed 3): 69.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
