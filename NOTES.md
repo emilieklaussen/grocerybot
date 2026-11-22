@@ -761,6 +761,11 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   directed distance table (all-pairs Dijkstra; goal distances on the reversed graph) and A*. Nightmare 4 seeds
   vs 684.5: P 3 644.5, P 10 643.5, P 10 flipped 631.2, P 10 + home aisles (AISLE_W 3) 618.0. Shown in the
   replay page's "own aisles, one-way" tab (seed 3: 655 vs 673).
+- ❌ **Idle robots keep circulating (user idea, `GB_CIRCULATE=1` with AISLE_DIR)**: idle bots never park; they
+  loop through the one-way aisle segments away from the bay row (exit of the current segment, then the
+  nearest entry of another segment). Nightmare 4 seeds: AISLE_DIR 10 + CIRCULATE 598.8, + AISLE_W 3 604.0
+  (vs 684.5; one-way alone 643.5). Moving idle bots add traffic. The replay tab "one-way aisles" now shows
+  this version with direction arrows on the floor (seed 3: 626 vs 673).
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint

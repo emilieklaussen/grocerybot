@@ -156,6 +156,8 @@ struct Store {
     roww: Vec<bool>, // ROW_W: cells whose horizontal moves cost extra in the distance table
     aisle_of: Vec<i16>, // aisle index of walkable cells in shelf rows, -1 elsewhere
     vdir: Vec<i8>,      // AISLE_DIR: allowed vertical direction in aisle cells (+1 down, -1 up, 0 free)
+    circ: Vec<(u16, u16)>, // CIRCULATE: one-way aisle segments away from the bay row: (entry, exit)
+    seg_of: Vec<i16>,      // segment index of a cell, -1 if none
     dir_pen: u16,
     n_aisles: usize,
     central_park: Vec<u16>,
@@ -253,7 +255,7 @@ impl Store {
             w, h, n, walk, nbrs, item_ids, item_ix, access, items_by_type, type_ix, truck_ix, truck_ids, load_cells,
             load_mask, spawn,
             parking: vec![], parking_mask: vec![], load_row: vec![], central_park: vec![], central_mask: vec![],
-            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![], aisle_of: vec![], n_aisles: 0, vdir: vec![], dir_pen: 0,
+            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![], aisle_of: vec![], n_aisles: 0, vdir: vec![], dir_pen: 0, circ: vec![], seg_of: vec![],
         };
         // Aisles: runs of walkable cells in rows that hold shelves, numbered by column (same columns in
         // every shelf row); cross rows and the bay row belong to no aisle.
@@ -310,6 +312,30 @@ impl Store {
                     col_dir.iter_mut().for_each(|d| *d = -*d);
                 }
                 st.vdir = (0..n).map(|c| if st.aisle_of[c] >= 0 { col_dir[(c as i32 % w) as usize] } else { 0 }).collect();
+                // Circulation segments: vertical runs of one-way aisle cells whose top is not next to the
+                // bay row. Entry/exit follow the lane direction.
+                st.seg_of = vec![-1; n];
+                for x in 0..w {
+                    let d = col_dir[x as usize];
+                    if d == 0 { continue; }
+                    let mut y = 0;
+                    while y < h {
+                        let c = (y * w + x) as usize;
+                        if st.walk[c] && st.vdir[c] != 0 {
+                            let y0 = y;
+                            while y < h && st.walk[(y * w + x) as usize] && st.vdir[(y * w + x) as usize] != 0 { y += 1; }
+                            let y1 = y - 1;
+                            let lrows: Vec<i32> = (0..n).filter(|&c| st.load_mask[c]).map(|c| c as i32 / w).collect();
+                            if y0 >= 1 && lrows.contains(&(y0 - 1)) { continue; }
+                            let (top, bot) = ((y0 * w + x) as u16, (y1 * w + x) as u16);
+                            let k = st.circ.len() as i16;
+                            for yy in y0..=y1 { st.seg_of[(yy * w + x) as usize] = k; }
+                            st.circ.push(if d > 0 { (top, bot) } else { (bot, top) });
+                        } else {
+                            y += 1;
+                        }
+                    }
+                }
             }
         }
         // ROW_W: walking along the bay row costs ROW_W per step in the distance table.
@@ -2019,6 +2045,7 @@ struct Brain {
     plans: Vec<Vec<(usize, u8, usize)>>, // bot -> [(item, type, truck)]
     held_pref: Vec<Vec<((u8, usize), i32)>>,
     trip_obs: Vec<i32>,
+    last_seg: Vec<i16>,
     ph_hold: Vec<Vec<(u8, usize, u32)>>, // guessed (phantom) items carried: (type, truck, truck generation)
     solo_done: Vec<u32>,
     solo_prev: Vec<String>,
@@ -2073,6 +2100,7 @@ impl Brain {
             plans: vec![],
             held_pref: vec![],
             trip_obs: vec![],
+            last_seg: vec![],
             ph_hold: vec![],
             solo_done: vec![],
             solo_prev: vec![],
@@ -2112,6 +2140,7 @@ impl Brain {
         self.plans = vec![vec![]; nb];
         self.held_pref = vec![vec![]; nb];
         self.trip_obs = vec![];
+        self.last_seg = vec![-1; nb];
         self.ph_hold = vec![vec![]; nb];
         self.solo_done = vec![];
         self.solo_prev = vec![];
@@ -4181,6 +4210,27 @@ impl Brain {
                         continue;
                     }
                 }
+            }
+            if tune_i("CIRCULATE", 0) == 1 && !st.circ.is_empty() {
+                // Idle: keep circulating through the one-way aisle segments (never park).
+                if self.last_seg.len() != nb {
+                    self.last_seg = vec![-1; nb];
+                }
+                let sg = st.seg_of[pb as usize];
+                let goal = if sg >= 0 && st.circ[sg as usize].1 != pb {
+                    self.last_seg[b] = sg;
+                    st.circ[sg as usize].1
+                } else {
+                    if sg >= 0 {
+                        self.last_seg[b] = sg;
+                    }
+                    let last = self.last_seg[b];
+                    (0..st.circ.len()).filter(|&k| k as i16 != last && st.circ[k].0 != pb)
+                        .min_by(|&a, &c| st.d(pb, st.circ[a].0).partial_cmp(&st.d(pb, st.circ[c].0)).unwrap())
+                        .map(|k| st.circ[k].0).unwrap_or(pb)
+                };
+                intents[b] = Intent::Go { goals: vec![goal], hold: 1, rank: 4 };
+                continue;
             }
             let goals = if self.cfg.zone_park && !st.zone_goals.is_empty() {
                 // Idle: wait at the end of this bot's own aisle (at least one bot per aisle).
