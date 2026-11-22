@@ -792,6 +792,7 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   cell, spread evenly along their loop (`LOOP_DISPERSE=1`), then join the flow. First recording deadlocked
   (score 4: bots whose start cell was blocked never joined; spacing waits then spread round the loops); fixed
   by letting a bot stuck for > 3 rounds join where it is / move on despite the gap. One replay (seed 3): 69.
+  Same without stock items (`LOOP_SPEC` off, user request): one replay (seed 3): 68.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
