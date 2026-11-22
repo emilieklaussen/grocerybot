@@ -841,6 +841,28 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   M 3 −5.8 ± 15.6, M 8 −7.5 ± 14.0 (4 seeds had shown +19.5).
   Expert (32 seeds vs 286.7) STICKY 3 +2.8 ± 5.6; Hard (vs 263.4) −1.8 ± 4.9.
 - ❌ Expert planner knobs (32 seeds vs 286.7): `NEAREST` 10 +1.4 ± 5.4, `PP_TRIES` 40 +3.4 ± 4.7 — within noise.
+
+### Nightmare rethink (2026-11-22 night)
+- Layout facts: each of the 21 types lives in ONE shelf cluster (two facing shelf columns), reachable from two
+  aisles; mean distance item -> random truck 11.2, -> nearest truck 4.8; six types (u,h,r,s,t,c) sit 10-14
+  below the bay row. Every truck has its own aisle directly below its middle load cell.
+- Python prototypes without collisions (`tools/proto/`, run with `SIM_NOCOLL=1`, ~1 s per game, 4 seeds):
+  - `stock.py` (greedy: held items cover needs, nearest bot with room fetches the rest, optional stock):
+    840; stock targets 2 / 4 copies per type: 841 / 841 (no effect); all items of an order are in hands
+    8.5 rounds after the order appears, yet the truck still waits 13 rounds after docking (carriers serve
+    several trucks in sequence).
+  - `tours.py` (**one truck per trip**: each truck's unclaimed items are split into pick tours of <= room
+    items, given to the free bot with the best `LATE_W` x lateness + moves per item): LATE_W 10 789,
+    1 891, 0.5 906, 0.25 915, **0.1 927-933**, 0 911. Efficiency (moves per item) matters more than
+    lateness. Our Rust planner without collisions: ~875. Variants that did not help: chaining a next tour
+    onto busy bots 850-905, idle bots stocking spare items 837-922, idle bots stealing unstarted picks
+    905-915, parking where the bot stops instead of the cross row 780.
+  - Completion timeline (tours, 0.1): 3 orders by round 50, 12 by 100, then ~18.5 per 100 rounds.
+- Rust `TOURS=1` (same assignment inside the real bot, movement/staging unchanged). Bugs found on the way:
+  planned picks claimed units before items already in hand (fixed: holds first, then free bots' loose
+  items, then picks). Without collisions the Rust movement layer misbehaves (two bots stacked on one cell
+  never move), so Rust no-collision numbers are not reliable for this mode; tests use real collisions.
+  With collisions, 8 seeds: −12.1 ± 21.7 vs shipped (702 vs 714).
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint

@@ -827,6 +827,7 @@ static NORES_ROW: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i
 static ONEWAY: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("ONEWAY", 0.0));
 static ONE_TRUCK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("ONE_TRUCK", 0) == 1);
 static TRAFFIC_AF: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("TRAFFIC_AF", 0.0));
+static EFF_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("EFF_W", 0.0));
 static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
 
 impl<'a> Regret<'a> {
@@ -853,6 +854,8 @@ impl<'a> Regret<'a> {
         for s in stops {
             match *s {
                 Stop::P { tr, cell, .. } => {
+                    // EFF_W: every planned step costs, so routes batch nearby picks (bot time is scarce).
+                    total += *EFF_W / *ARRIVAL_W * (st.d(cur, cell) + 1.0);
                     t += st.d(cur, cell) * self.travel + 1.0;
                     cur = cell;
                     load += 1;
@@ -869,6 +872,7 @@ impl<'a> Regret<'a> {
                         ok = false;
                         break;
                     };
+                    total += *EFF_W / *ARRIVAL_W * dd;
                     // TRAVEL: real paths run slower than BFS distance (traffic); READY_PAD: aim to be
                     // at the bay a few rounds before the truck is back.
                     t = f64::max(t + dd * self.travel, self.ready[tr] - self.ready_pad) + 1.0;
@@ -2147,6 +2151,9 @@ struct Brain {
     cur_paths: Vec<Vec<u16>>,  // paths of the latest plan_moves call
     flow_paths: Vec<Vec<u16>>, // paths of the executed plan (input to TRAFFIC next round)
     last_prio: Vec<usize>,     // STICKY: last round's chosen priority order
+    tours: Vec<(i32, Vec<u8>)>, // TOURS: per bot (truck or -1, types still to pick)
+    tour_inv: Vec<TC>,         // TOURS: last round's inventory counts
+    tour_dock: Vec<i32>,
     last_seg: Vec<i16>,
     ph_hold: Vec<Vec<(u8, usize, u32)>>, // guessed (phantom) items carried: (type, truck, truck generation)
     solo_done: Vec<u32>,
@@ -2205,6 +2212,9 @@ impl Brain {
             cur_paths: vec![],
             flow_paths: vec![],
             last_prio: vec![],
+            tours: vec![],
+            tour_inv: vec![],
+            tour_dock: vec![],
             last_seg: vec![],
             ph_hold: vec![],
             solo_done: vec![],
@@ -2248,6 +2258,8 @@ impl Brain {
         self.cur_paths = vec![];
         self.flow_paths = vec![];
         self.last_prio = vec![];
+        self.tours = vec![];
+        self.tour_inv = vec![];
         self.last_seg = vec![-1; nb];
         self.ph_hold = vec![vec![]; nb];
         self.solo_done = vec![];
@@ -4111,6 +4123,233 @@ impl Brain {
             ra.routes
         };
         self.routes = new_routes;
+        if tune_i("TOURS", 0) == 1 {
+            // TOURS: one truck per trip. Each truck's unclaimed items are split into pick tours of at most the
+            // bot's room; a tour goes to the free bot with the best TOUR_LATE_W x lateness + moves per item.
+            let st = self.store.as_ref().unwrap();
+            let late_w = tune_f("TOUR_LATE_W", 0.1);
+            if self.tours.len() != nb {
+                self.tours = vec![(-1, vec![]); nb];
+                self.tour_inv = p.inv.clone();
+            }
+            let acc: Vec<Vec<(u16, u16)>> = (0..NT).map(|ty| if ty < st.items_by_type.len() {
+                st.items_by_type[ty].iter().flat_map(|&i| st.access[i].iter().map(move |&c| (i as u16, c))).collect()
+            } else { vec![] }).collect();
+            let tour = |pos: u16, types: &[u8], tr: usize| -> (f64, Vec<(u8, u16, u16)>) {
+                let idx: Vec<usize> = (0..types.len()).collect();
+                let mut best = (INF, vec![]);
+                for perm in permutations(&idx) {
+                    let (mut c, mut mv, mut seq) = (pos, 0.0, vec![]);
+                    let mut ok = true;
+                    for &k in &perm {
+                        let ty = types[k];
+                        let Some(&(it, cell)) = acc[ty as usize].iter().min_by(|a, b| st.d(c, a.1).partial_cmp(&st.d(c, b.1)).unwrap()) else { ok = false; break };
+                        mv += st.d(c, cell);
+                        c = cell;
+                        seq.push((ty, it, cell));
+                    }
+                    if !ok {
+                        continue;
+                    }
+                    mv += st.d_load(c, tr).0;
+                    if mv < best.0 {
+                        best = (mv, seq);
+                    }
+                }
+                best
+            };
+            // 1. Update tasks: drop picks the bot just made, trim to what is still needed, free finished bots.
+            let mut claim: Vec<TC> = vec![[0; NT]; ntr];
+            let mut holds = vec![0i16; nb];
+            for b in 0..nb {
+                let tr = self.tours[b].0;
+                let picks = &mut self.tours[b].1;
+                for ty in 0..NT {
+                    let gained = p.inv[b][ty] - self.tour_inv[b][ty];
+                    for _ in 0..gained.max(0) {
+                        if let Some(i) = picks.iter().position(|&x| x as usize == ty) {
+                            picks.remove(i);
+                        }
+                    }
+                }
+                if tr < 0 {
+                    continue;
+                }
+                let tru = tr as usize;
+                let Some(nd) = need[tru] else {
+                    self.tours[b] = (-1, vec![]);
+                    continue;
+                };
+                for ty in 0..NT {
+                    let h = p.inv[b][ty].min(nd[ty] - claim[tru][ty]).max(0);
+                    claim[tru][ty] += h;
+                    holds[b] += h;
+                }
+            }
+            // Free bots holding needed items claim them before anyone's planned picks.
+            let mut trs0: Vec<usize> = (0..ntr).filter(|&t| need[t].is_some()).collect();
+            trs0.sort_by(|a, b| p.ready[*a].partial_cmp(&p.ready[*b]).unwrap());
+            for b in 0..nb {
+                if self.tours[b].0 >= 0 || p.inv_list[b].is_empty() {
+                    continue;
+                }
+                for &t in &trs0 {
+                    let nd = need[t].unwrap();
+                    let mut h = 0;
+                    for ty in 0..NT {
+                        let x = p.inv[b][ty].min(nd[ty] - claim[t][ty]).max(0);
+                        claim[t][ty] += x;
+                        h += x;
+                    }
+                    if h > 0 {
+                        self.tours[b] = (t as i32, vec![]);
+                        holds[b] = h;
+                        break;
+                    }
+                }
+            }
+            for b in 0..nb {
+                let (tr, picks) = self.tours[b].clone();
+                if tr < 0 {
+                    continue;
+                }
+                let tru = tr as usize;
+                let nd = need[tru].unwrap();
+                let hold = holds[b];
+                let mut keep = vec![];
+                for &ty in &picks {
+                    if claim[tru][ty as usize] < nd[ty as usize] {
+                        claim[tru][ty as usize] += 1;
+                        keep.push(ty);
+                    }
+                }
+                self.tours[b] = if keep.is_empty() && hold == 0 { (-1, vec![]) } else { (tr, keep) };
+            }
+            self.tour_inv = p.inv.clone();
+            // 2. Assign unclaimed items, earliest truck first.
+            let mut trs: Vec<usize> = (0..ntr).filter(|&t| need[t].is_some()).collect();
+            trs.sort_by(|a, b| p.ready[*a].partial_cmp(&p.ready[*b]).unwrap());
+            for &tr in &trs {
+                let nd = need[tr].unwrap();
+                let mut un: Vec<u8> = vec![];
+                for ty in 0..NT {
+                    for _ in 0..(nd[ty] - claim[tr][ty]).max(0) {
+                        un.push(ty as u8);
+                    }
+                }
+                while !un.is_empty() {
+                    let mut best: Option<(f64, usize, Vec<u8>, Vec<u8>)> = None;
+                    for b in 0..nb {
+                        if self.tours[b].0 >= 0 {
+                            continue;
+                        }
+                        // Loose items of needed types count for free.
+                        let mut rest = un.clone();
+                        let mut base = vec![];
+                        for &ty in &p.inv_list[b] {
+                            if let Some(i) = rest.iter().position(|&x| x == ty) {
+                                base.push(ty);
+                                rest.remove(i);
+                            }
+                        }
+                        let room = CAPACITY as usize - p.inv_list[b].len();
+                        let kmax = room.min(rest.len());
+                        let mut seen = std::collections::HashSet::new();
+                        for k in (0..=kmax).rev() {
+                            if k == 0 && base.is_empty() {
+                                continue;
+                            }
+                            // combinations of size k from rest
+                            let n = rest.len();
+                            let mut idx: Vec<usize> = (0..k).collect();
+                            loop {
+                                let mut grp: Vec<u8> = idx.iter().map(|&i| rest[i]).collect();
+                                grp.sort();
+                                if seen.insert(grp.clone()) {
+                                    let (mv, _) = tour(p.pos[b], &grp, tr);
+                                    if mv < INF {
+                                        let cnt = (grp.len() + base.len()) as f64;
+                                        let late = (mv + grp.len() as f64 - p.ready[tr]).max(0.0);
+                                        let score = late_w * late + (mv + grp.len() as f64) / cnt;
+                                        if best.as_ref().map(|x| score < x.0).unwrap_or(true) {
+                                            best = Some((score, b, grp, base.clone()));
+                                        }
+                                    }
+                                }
+                                // next combination
+                                let mut i = k;
+                                let mut moved = false;
+                                while i > 0 {
+                                    i -= 1;
+                                    if idx[i] < n - k + i {
+                                        idx[i] += 1;
+                                        for j in i + 1..k {
+                                            idx[j] = idx[j - 1] + 1;
+                                        }
+                                        moved = true;
+                                        break;
+                                    }
+                                }
+                                if !moved {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    let Some((_, b, grp, base)) = best else { break };
+                    for ty in base.iter().chain(grp.iter()) {
+                        if let Some(i) = un.iter().position(|x| x == ty) {
+                            un.remove(i);
+                        }
+                    }
+                    self.tours[b] = (tr as i32, grp);
+                }
+            }
+            // 3. Routes and commitments for the movement layer.
+            let mut hp: Vec<Vec<((u8, usize), i32)>> = vec![vec![]; nb];
+            let mut claim2: Vec<TC> = vec![[0; NT]; ntr];
+            for b in 0..nb {
+                held[b] = [0; MAXTR];
+                let (tr, picks) = self.tours[b].clone();
+                if tr < 0 {
+                    self.routes[b] = vec![];
+                    continue;
+                }
+                let tr = tr as usize;
+                let nd = need[tr].unwrap();
+                for ty in 0..NT {
+                    let h = p.inv[b][ty].min(nd[ty] - claim2[tr][ty]).max(0);
+                    if h > 0 {
+                        claim2[tr][ty] += h;
+                        held[b][tr] += h as i32;
+                        hp[b].push(((ty as u8, tr), h as i32));
+                    }
+                }
+                let (_, seq) = tour(p.pos[b], &picks, tr);
+                let mut r: Vec<Stop> = seq.iter().map(|&(ty, it, c)| Stop::P { typ: ty, tr: tr as u8, item: it, cell: c }).collect();
+                r.push(Stop::L { tr: tr as u8 });
+                self.routes[b] = r;
+            }
+            self.held_pref = hp;
+            if tune_i("TOUR_DEBUG", 0) < 0 {
+                if self.tour_dock.len() != ntr {
+                    self.tour_dock = vec![0; ntr];
+                }
+                for t in 0..ntr {
+                    self.tour_dock[t] = if p.tstate[t] == "docked" { self.tour_dock[t] + 1 } else { 0 };
+                    if self.tour_dock[t] == 60 {
+                        log(&format!("STUCK R{} truck {} need {:?} ready {:?}", p.round, t, need[t].map(|n| (0..NT).filter(|&k| n[k] > 0).map(|k| (k, n[k])).collect::<Vec<_>>()), p.ready));
+                        log(&format!("  tours {:?}", self.tours));
+                        log(&format!("  inv {:?}", p.inv_list));
+                        log(&format!("  pos {:?}", p.pos.iter().map(|&c| st.xy(c)).collect::<Vec<_>>()));
+                        log(&format!("  intents-held {:?}", (0..nb).map(|b| held[b][..ntr].to_vec()).collect::<Vec<_>>()));
+                    }
+                }
+            }
+            if tune_i("TOUR_DEBUG", 0) > 0 && p.round == tune_i("TOUR_DEBUG", 0) {
+                log(&format!("R{} tours {:?} held {:?}", p.round, self.tours, (0..nb).map(|b| held[b][..ntr].to_vec()).collect::<Vec<_>>()));
+            }
+        }
         if tune_f("DUP_LATE", 0.0) > 0.0 {
             let st = self.store.as_ref().unwrap();
             let late = tune_f("DUP_LATE", 0.0);
@@ -4362,6 +4601,14 @@ impl Brain {
             intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 4 };
         }
 
+        if tune_i("TOUR_DEBUG", 0) < 0 && self.tour_dock.iter().any(|&d| d == 30) {
+            let st = self.store.as_ref().unwrap();
+            let desc: Vec<String> = (0..nb).filter(|&b| held[b][..ntr].iter().any(|&n| n > 0)).map(|b| match &intents[b] {
+                Intent::Act(_) => format!("{}:act", b),
+                Intent::Go { goals, hold, rank } => format!("{}:go{:?} h{} r{} at{:?}", b, goals.iter().map(|&g| st.xy(g)).collect::<Vec<_>>(), hold, rank, st.xy(p.pos[b])),
+            }).collect();
+            log(&format!("INTENTS R{} {:?}", p.round, desc));
+        }
         // RETIRE: bots with id index >= ACTIVE that stand on the spawn tile (collision-exempt) stay there.
         if tune_i("RETIRE", 0) == 1 {
             let st = self.store.as_ref().unwrap();
