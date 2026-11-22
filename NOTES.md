@@ -3,6 +3,11 @@
 Running log of what was tried, what worked, and the scores behind each decision.
 Online games use the daily allowance (50/day); offline benchmarks do not.
 
+## Working rules (from the user)
+
+- Do not test the user's own ideas in the simulator (including recording replays of them) unless the user
+  explicitly asks for it (2026-11-22).
+
 ## Online games (recorded on grocerybot.no)
 
 | Date (UTC) | Store | Bot version | Score | Trucks | Items | Notes |
