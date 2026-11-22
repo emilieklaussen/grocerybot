@@ -818,6 +818,7 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   −15.7 ± 19.5 — shipped settings stay. `NOCUT` (no parking/staging on articulation points of the floor,
   CARVS): Nightmare has none (every cell has a detour), so it is a no-op there.
   Staging vs shipped (16 seeds): STAGE_CELLS 6 −6.6 ± 18.9, 24 −12.5 ± 14.3, STAGE_NEAR −10.4 ± 12.0.
+  TRAFFIC alone on other stores (32 seeds): Expert +2.9 ± 6.3, Hard −1.4 ± 5.0, Medium −0.4 ± 4.7.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
