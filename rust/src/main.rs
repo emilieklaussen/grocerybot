@@ -414,6 +414,15 @@ impl Store {
             }
         }
         st.load_row = (0..n).map(|c| st.walk[c] && load_rows.contains(&(c as i32 / w))).collect();
+        // NOROWPICK: never pick while standing on the bay row when the shelf has another access cell.
+        if tune_i("NOROWPICK", 0) == 1 {
+            for k in 0..st.access.len() {
+                let off: Vec<u16> = st.access[k].iter().copied().filter(|&c| !st.load_row[c as usize]).collect();
+                if !off.is_empty() {
+                    st.access[k] = off;
+                }
+            }
+        }
         // Idle bots wait centrally: smallest summed distance to a sample of shelf-side cells
         // (Ichoua, Gendreau & Potvin, Transp. Sci. 2006), not in the outermost columns.
         let mut access_all: Vec<u16> = (0..n).filter(|&c| access_mask[c]).map(|c| c as u16).collect();
@@ -2137,6 +2146,7 @@ struct Brain {
     trip_obs: Vec<i32>,
     cur_paths: Vec<Vec<u16>>,  // paths of the latest plan_moves call
     flow_paths: Vec<Vec<u16>>, // paths of the executed plan (input to TRAFFIC next round)
+    last_prio: Vec<usize>,     // STICKY: last round's chosen priority order
     last_seg: Vec<i16>,
     ph_hold: Vec<Vec<(u8, usize, u32)>>, // guessed (phantom) items carried: (type, truck, truck generation)
     solo_done: Vec<u32>,
@@ -2194,6 +2204,7 @@ impl Brain {
             trip_obs: vec![],
             cur_paths: vec![],
             flow_paths: vec![],
+            last_prio: vec![],
             last_seg: vec![],
             ph_hold: vec![],
             solo_done: vec![],
@@ -2236,6 +2247,7 @@ impl Brain {
         self.trip_obs = vec![];
         self.cur_paths = vec![];
         self.flow_paths = vec![];
+        self.last_prio = vec![];
         self.last_seg = vec![-1; nb];
         self.ph_hold = vec![vec![]; nb];
         self.solo_done = vec![];
@@ -4495,6 +4507,32 @@ impl Brain {
         let mut best_cost = self.plan_cost;
         let mut best_paths = self.cur_paths.clone();
         let tries = if nb >= self.cfg.pp_min_bots && !order.is_empty() { self.cfg.pp_tries } else { 0 };
+        // STICKY: last round's chosen order (movers that are still moving, then new movers by key) is a
+        // candidate that wins unless another order is better by more than STICKY_M (no priority flip-flops).
+        let sticky_m = tune_f("STICKY", 0.0);
+        if sticky_m > 0.0 && !order.is_empty() && !self.last_prio.is_empty() {
+            let mut alt: Vec<usize> = self.last_prio.iter().copied().filter(|b| order.contains(b)).collect();
+            for &b in &order {
+                if !alt.contains(&b) {
+                    alt.push(b);
+                }
+            }
+            if alt != order {
+                let base_cost = best_cost;
+                let base_acts = acts.clone();
+                let (a2, f2) = self.plan_moves(p, &intents, &alt, t0);
+                if f2.is_none() && self.plan_cost <= base_cost + sticky_m {
+                    best_cost = self.plan_cost - sticky_m;
+                    acts = a2;
+                    order = alt;
+                    best_paths = self.cur_paths.clone();
+                } else {
+                    acts = base_acts;
+                }
+            } else {
+                best_cost -= sticky_m;
+            }
+        }
         for _ in 0..tries {
             if t0.elapsed().as_secs_f64() > self.cfg.pp_budget {
                 break;
@@ -4515,6 +4553,7 @@ impl Brain {
             }
         }
         self.flow_paths = best_paths;
+        self.last_prio = order.clone();
         if tune_i("PBS", 0) == 1 {
             let dl = self.cfg.pp_budget + tune_f("PBS_BUDGET", 0.25);
             if let Some((a3, c3)) = self.pbs_moves(p, &intents, t0, dl) {

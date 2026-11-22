@@ -826,6 +826,16 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   719 692 678 692 716 (mean 704, best stays 757); Expert ×8 273 290 264 295 290 310 257 288 (mean 283, best stays 313);
   Hard ×8 282 256 253 254 247 262 270 252 (**new best 282**); Medium ×6 248 238 257 234 266 266; Easy ×5 208 196 188
   194 181 (**new best 208**). Total **1846**, rank #128.
+- Leaderboard context (2026-11-22): the top-20 players have 1000–2000 games each (we have a few hundred), so
+  part of their lead is best-of-many. Per-store top minus a ~3 sd best-of-many margin still leaves a real mean
+  gap (Medium ~+50, Hard ~+60, Expert ~+55, Nightmare ~+250).
+- Replay stats (shipped bot, one seed each): items per trip Medium 2.97, Hard 2.20, Expert 2.37, Nightmare 2.09;
+  moves per pick 5.7 / 9.4 / 14.9 / 18.6; mean docked stay Hard 19.3, Expert 28.4, Nightmare 23.3; empty-handed
+  bots on average Hard 2.0 of 5, Expert 4.3 of 10, Nightmare 9.1 of 20.
+- ⚠ `tools/sim.py run` defaults to the Python fallback `bot.py`; always pass `--bot <rust binary>` (a copy in
+  the scratchpad). Python bot on Nightmare: ~650, 234 s per game.
+- ❌ Nightmare (Rust, 4 seeds vs 713.8): `SPEC` 3 (idle bots keep up to 3 stock items, 3 loose copies per type)
+  652.5 (−61); `NOROWPICK` (never pick from a bay-row cell when the shelf has an aisle cell) 703.0 (−10.8).
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
