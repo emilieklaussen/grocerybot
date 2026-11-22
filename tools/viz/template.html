@@ -189,7 +189,7 @@ const DATA = JSON.parse(document.getElementById("data").textContent);
 const STORES = ["easy", "medium", "hard", "expert", "nightmare", "nm_aisle", "nm_spawn", "nm_pbs", "nm_nocoll"];
 const INFO = {
   easy: {
-    name: "Easy", order: "3–4", away: "6–10", best: 202,
+    name: "Easy", order: "3–4", away: "6–10", best: 208,
     how: "One robot, two trucks (Rust bot). Every round it runs a beam search over its next stops (pick an item at a shelf-side cell, or load at a truck), keeping the best partial plans by points plus useful carried items. New: whenever a truck would finish its order inside the plan, the search imagines a random next order (real order sizes, random item types); it does this for 3 different guesses (80 plans each, 40 rounds ahead) and takes the first step most guesses agree on. +4.2 points over the plain beam search on 32 fresh simulator games; ranked best 202.",
     watch: "Watch it pick milk or apples straight from a load cell (those shelves touch the bay row) and load in the next round, and keep a spare item in hand that the next order is likely to want.",
   },
@@ -199,7 +199,7 @@ const INFO = {
     watch: "Robots share trucks and plan two trips ahead: watch a robot finish a load and head straight for items it was already given for its next trip.",
   },
   hard: {
-    name: "Hard", order: "3–5", away: "7–13", best: 274,
+    name: "Hard", order: "3–5", away: "7–13", best: 282,
     how: "Five robots, three trucks (Rust bot). Same planner as Medium: regret-insertion assignment, space-time A* with reservations, and randomized priority orders. Robots carrying items for a truck that is still away wait on staging cells off the top row.",
     watch: "Several robots work for the same truck. Watch them pre-pick the next order while its truck is away, then queue for the three load cells when it docks.",
   },
@@ -209,27 +209,27 @@ const INFO = {
     watch: "The 1-wide aisles and the top row get crowded. Idle robots wait at the cross row in the middle, close to every shelf.",
   },
   nightmare: {
-    name: "Nightmare", order: "4–7", away: "15–25", best: 727,
+    name: "Nightmare", order: "4–7", away: "15–25", best: 757,
     how: "Twenty robots, six trucks, 500 rounds (Rust bot). Regret-insertion task assignment with a little large-neighbourhood search (Chen et al. 2021), space-time A* with reservations and 40 randomized priority orders per round (Bennewitz, Burgard and Thrun 2002), 2.5× planning time while the game clock allows, idle robots parked at central cells. New (research: Chen, Harabor, Li and Stuckey, Traffic Flow Optimisation for Lifelong MAPF, AAAI 2024; CARVS waiting points): every round the distance table used for assignment and paths is rebuilt so a step costs one extra round for each robot planning to come the opposite way along it, and carriers wait on staging cells off the single-lane bay row until their truck is 2 rounds away. +31 points over 16 simulator games.",
     watch: "Watch carriers hold back on cells just below the bay row and step up only as their truck arrives, and robots on the bay row and in the aisles avoid heading straight into oncoming traffic. Traffic is still the main loss: with collisions switched off (test tab) the planner would score ~890.",
   },
   nm_aisle: {
-    name: "Test: one-way aisles", order: "4–7", away: "15–25", best: 727,
+    name: "Test: one-way aisles", order: "4–7", away: "15–25", best: 757,
     how: "TESTED, NOT USED. Aisles are one-way for a circular flow (arrows on the floor): single-lane aisles alternate down / up, two-lane aisles run down on the left lane and up on the right; going the wrong way costs 10 extra steps in the planner. Idle robots never park: they keep looping down one aisle, along a cross row and up the next (lower half only, away from the bay row). Each robot also has a home aisle (picking elsewhere costs 3 extra). 4-game simulator averages vs 684.5 for the current bot: one-way only 644, + idle robots looping 599, + home aisles 604.",
     watch: "Follow the arrows: robots loop down one aisle and up the next, so head-on meetings in aisles are rare. But the extra loops make trips longer, the looping idle robots add traffic of their own, and the bay row is still two-way and crowded.",
   },
   nm_spawn: {
-    name: "Test: spawn parking", order: "4–7", away: "15–25", best: 727,
+    name: "Test: spawn parking", order: "4–7", away: "15–25", best: 757,
     how: "TESTED, NOT USED. Only 14 robots work; the other 6 stay all game on the spawn tile (bottom right), the one tile where robots do not block each other. 4-game simulator average 642 vs 684.5 (16 robots: 648, 12: 608).",
     watch: "The floor is calmer, but fewer robots deliver less: trucks still wait for their last items.",
   },
   nm_pbs: {
-    name: "Test: joint planner", order: "4–7", away: "15–25", best: 727,
+    name: "Test: joint planner", order: "4–7", away: "15–25", best: 757,
     how: "TESTED, NOT USED. Movement by windowed priority-based search: robots first plan alone, then each collision in the next 8 rounds is split into 'A goes first' / 'B goes first' and the one that yields re-plans. Collision-free in 492 of 500 rounds, but 612 average vs 684.5 (window 18: 681, same as the current planner).",
     watch: "Paths are conflict-free for 8 rounds but short-sighted: watch robots commit to routes that run into traffic just beyond the window.",
   },
   nm_nocoll: {
-    name: "Test: no collisions", order: "4–7", away: "15–25", best: 727,
+    name: "Test: no collisions", order: "4–7", away: "15–25", best: 757,
     how: "NOT POSSIBLE IN REAL GAMES (the server blocks moves into occupied cells). Our simulator with collisions switched off and the planner ignoring other robots, to measure what traffic costs: seed 501 scored 890 vs 668, trucks waited ~12 rounds instead of ~22.",
     watch: "Robots walk straight through each other (several can share a cell), especially on the bay row: this is the gap between our bot and a traffic-free world.",
   },

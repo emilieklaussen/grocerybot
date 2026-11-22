@@ -820,6 +820,12 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   Staging vs shipped (16 seeds): STAGE_CELLS 6 −6.6 ± 18.9, 24 −12.5 ± 14.3, STAGE_NEAR −10.4 ± 12.0.
   TRAFFIC alone on other stores (32 seeds): Expert +2.9 ± 6.3, Hard −1.4 ± 5.0, Medium −0.4 ± 4.7.
   ❌ `TRAFFIC_AF` (fractional cost per planned visit of a cell, A* only; Han & Yu 2022) vs shipped: 0.2 −21.6 ± 13.9, 0.5 −63.9 ± 15.9.
+- **No-collision bounds, Hard and Expert** (`SIM_NOCOLL`, 16 / 8 seeds): Hard all cells +31.0 ± 8.6, bay row only
+  +17.3 ± 6.0; Expert bay row only +26.5 ± 12.2. The bay row is the biggest traffic loss there too.
+- **Ranked v7 batch (2026-11-22, all shipped settings)**: Nightmare ×15 712 717 710 678 691 724 668 705 734 705
+  719 692 678 692 716 (mean 704, best stays 757); Expert ×8 273 290 264 295 290 310 257 288 (mean 283, best stays 313);
+  Hard ×8 282 256 253 254 247 262 270 252 (**new best 282**); Medium ×6 248 238 257 234 266 266; Easy ×5 208 196 188
+  194 181 (**new best 208**). Total **1846**, rank #128.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
