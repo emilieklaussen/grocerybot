@@ -2259,6 +2259,184 @@ impl Brain {
         (acts, failed)
     }
 
+    /// Windowed priority-based search (PBS, Ma et al. AAAI 2019; windowed as in RHCR, Li et al. AAAI
+    /// 2021). Movers first plan alone; the earliest collision within PBS_W rounds between two movers
+    /// is split into "a before b" / "b before a", and the lower one (plus everyone below it) re-plans
+    /// around all higher ones. Depth-first; returns the first collision-free node (actions, cost).
+    fn pbs_moves(&mut self, p: &Parsed, intents: &[Intent], t0: Instant, deadline_s: f64) -> Option<(Vec<Action>, f64)> {
+        let (n, spawn, horizon) = {
+            let st = self.store.as_ref().unwrap();
+            (st.n, st.spawn, self.cfg.horizon)
+        };
+        let nb = p.pos.len();
+        let w = tune_i("PBS_W", 8) as usize;
+        let movers: Vec<usize> = (0..nb).filter(|&b| matches!(intents[b], Intent::Go { .. })).collect();
+        let m = movers.len();
+        if m == 0 {
+            return None;
+        }
+        let mut acts_fixed = vec![Action::Wait; nb];
+        for b in 0..nb {
+            if let Intent::Act(a) = &intents[b] {
+                acts_fixed[b] = a.clone();
+            }
+        }
+        // Position of a path at time t (stays at its end afterwards).
+        let at = |path: &Vec<u16>, t: usize| -> u16 { path[t.min(path.len() - 1)] };
+        // Plan mover k given the set of higher movers' paths.
+        let plan = |s: &mut Brain, k: usize, higher: &[usize], paths: &Vec<Vec<u16>>| -> (Vec<u16>, f64) {
+            let b = movers[k];
+            let mut res = Res::new(spawn, n, horizon);
+            for o in 0..nb {
+                if matches!(intents[o], Intent::Act(_)) {
+                    res.add(o as i32, &[p.pos[o]], 1, horizon);
+                }
+            }
+            for &h in higher {
+                let hb = movers[h];
+                let path = &paths[h];
+                let cut = path.len().min(w + 1);
+                // A path that ends inside the window stays at its end through the window.
+                let hold2 = if path.len() <= w + 1 { (w + 1 - path.len()) as i64 + 1 } else { 0 };
+                res.add(hb as i32, &path[..cut], hold2, horizon);
+            }
+            let Intent::Go { goals, hold, rank } = &intents[b] else { unreachable!() };
+            let mut goal_mask = vec![false; n];
+            for &g in goals {
+                goal_mask[g as usize] = true;
+            }
+            let others = vec![false; n];
+            let pb = p.pos[b];
+            let hold_w = (*hold).max(w as i64);
+            let path = s.astar(b as i32, pb, goals, &goal_mask, hold_w, &res, &others, s.prev_pos[b]).unwrap_or_else(|| vec![pb]);
+            let st = s.store.as_ref().unwrap();
+            let hmap = st.dist_to_set(goals);
+            let end = *path.last().unwrap();
+            let used = if goals.binary_search(&end).is_ok() { (path.len() - 1) as f64 } else { horizon as f64 };
+            let cost = rank_w(*rank) * (used + hget(&hmap, end).unwrap_or(50.0));
+            (path, cost)
+        };
+        // Collision between movers i and j within the window (ID order decides who may follow).
+        let collide = |paths: &Vec<Vec<u16>>, i: usize, j: usize| -> Option<usize> {
+            let (bi, bj) = (movers[i], movers[j]);
+            for t in 1..=w {
+                let (a0, a1) = (at(&paths[i], t - 1), at(&paths[i], t));
+                let (c0, c1) = (at(&paths[j], t - 1), at(&paths[j], t));
+                if Some(a1) == spawn && Some(c1) == spawn {
+                    continue;
+                }
+                if a1 == c1 {
+                    return Some(t);
+                }
+                // i enters j's old cell: fine only if j moved earlier in the round (lower id) and left.
+                if a1 == c0 && a1 != a0 && !(bj < bi && c1 != c0) {
+                    return Some(t);
+                }
+                if c1 == a0 && c1 != c0 && !(bi < bj && a1 != a0) {
+                    return Some(t);
+                }
+            }
+            None
+        };
+        // Root.
+        let mut paths: Vec<Vec<u16>> = vec![vec![]; m];
+        let mut costs = vec![0.0; m];
+        for k in 0..m {
+            let (pa, c) = plan(self, k, &[], &paths);
+            paths[k] = pa;
+            costs[k] = c;
+        }
+        // higher[k] = movers with priority over k (transitive closure kept explicitly).
+        struct Node { paths: Vec<Vec<u16>>, costs: Vec<f64>, higher: Vec<Vec<bool>> }
+        let mut stack = vec![Node { paths, costs, higher: vec![vec![false; m]; m] }];
+        let mut nodes = 0usize;
+        while let Some(node) = stack.pop() {
+            nodes += 1;
+            if t0.elapsed().as_secs_f64() > deadline_s || nodes > tune_i("PBS_NODES", 400) as usize {
+                if tune_i("PBS_DEBUG", 0) == 1 {
+                    log(&format!("pbs FAIL round {} nodes {} t {:.3} stack {} movers {}", p.round, nodes, t0.elapsed().as_secs_f64(), stack.len(), m));
+                }
+                break;
+            }
+            // Earliest collision.
+            let mut first: Option<(usize, usize, usize)> = None;
+            for i in 0..m {
+                for j in (i + 1)..m {
+                    if let Some(t) = collide(&node.paths, i, j) {
+                        if first.map(|f| t < f.0).unwrap_or(true) {
+                            first = Some((t, i, j));
+                        }
+                    }
+                }
+            }
+            let Some((_, i, j)) = first else {
+                // Collision-free within the window.
+                let mut acts = acts_fixed.clone();
+                for k in 0..m {
+                    let b = movers[k];
+                    let pa = &node.paths[k];
+                    acts[b] = if pa.len() >= 2 { self.move_to(pa[0], pa[1]) } else { Action::Wait };
+                }
+                let total: f64 = node.costs.iter().sum();
+                if tune_i("PBS_DEBUG", 0) == 1 {
+                    log(&format!("pbs round {} nodes {} cost {:.1}", p.round, nodes, total));
+                }
+                return Some((acts, total));
+            };
+            let mut children = vec![];
+            for (hi, lo) in [(i, j), (j, i)] {
+                if node.higher[hi][lo] {
+                    continue; // would create a cycle
+                }
+                let mut higher = node.higher.clone();
+                // lo and everything below lo gain hi and everything above hi.
+                let above_hi: Vec<usize> = (0..m).filter(|&x| x == hi || node.higher[hi][x]).collect();
+                let below_lo: Vec<usize> = (0..m).filter(|&x| x == lo || node.higher[x][lo]).collect();
+                for &x in &below_lo {
+                    for &y in &above_hi {
+                        higher[x][y] = true;
+                    }
+                }
+                let mut paths = node.paths.clone();
+                let mut costs = node.costs.clone();
+                // Re-plan lo, then any agent below it that now collides with an agent above it.
+                let mut todo: Vec<usize> = below_lo.clone();
+                todo.sort_by_key(|&x| higher[x].iter().filter(|&&h| h).count());
+                let mut ok = true;
+                for &x in &todo {
+                    let hs: Vec<usize> = (0..m).filter(|&y| higher[x][y]).collect();
+                    let needs = x == lo || hs.iter().any(|&y| collide(&paths, x, y).is_some());
+                    if !needs {
+                        continue;
+                    }
+                    if t0.elapsed().as_secs_f64() > deadline_s {
+                        ok = false;
+                        break;
+                    }
+                    let (pa, c) = plan(self, x, &hs, &paths);
+                    paths[x] = pa;
+                    costs[x] = c;
+                }
+                // Infeasible if lo still collides with an agent above it (it cannot get out of the way).
+                if ok && (0..m).any(|y| higher[lo][y] && collide(&paths, lo, y).is_some()) {
+                    ok = false;
+                }
+                if ok {
+                    let total: f64 = costs.iter().sum();
+                    children.push((total, Node { paths, costs, higher }));
+                }
+            }
+            children.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+            for (_, c) in children {
+                stack.push(c);
+            }
+        }
+        if tune_i("PBS_DEBUG", 0) == 1 && t0.elapsed().as_secs_f64() <= deadline_s {
+            log(&format!("pbs EMPTY round {} nodes {}", p.round, nodes));
+        }
+        None
+    }
+
     fn park_goals(&self, pb: u16, central: bool) -> Vec<u16> {
         let st = self.store.as_ref().unwrap();
         let (list, mask) = if central { (&st.central_park, &st.central_mask) } else { (&st.parking, &st.parking_mask) };
@@ -4047,6 +4225,14 @@ impl Brain {
                 best_cost = self.plan_cost;
                 acts = a2;
                 order = alt;
+            }
+        }
+        if tune_i("PBS", 0) == 1 {
+            let dl = self.cfg.pp_budget + tune_f("PBS_BUDGET", 0.25);
+            if let Some((a3, c3)) = self.pbs_moves(p, &intents, t0, dl) {
+                if tune_i("PBS_ALWAYS", 0) == 1 || c3 < best_cost {
+                    acts = a3;
+                }
             }
         }
         acts
