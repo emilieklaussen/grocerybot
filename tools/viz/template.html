@@ -1,0 +1,488 @@
+<title>Grocery Bot Replays</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: store-floor replay. Tabs per difficulty, then floor plan (canvas) beside a live panel of trucks and bots; game summary below. */
+:root {
+  --bg: #eceae4;          /* concrete */
+  --surface: #f7f6f2;
+  --ink: #1d2124;
+  --muted: #5d6468;
+  --line: #cfccc3;
+  --accent: #e8a317;      /* safety yellow */
+  --accent-ink: #1d2124;
+  --wall: #3a3f43;
+  --floor: #f4f2ec;
+  --load: #f6dd9c;
+  --good: #2f8a4c;
+  --warn: #b5651d;
+  --away: #8b9196;
+  --bot: #1f5fa8;
+  --bot-ink: #ffffff;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --body: "Barlow", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #17191b; --surface: #202326; --ink: #e8e6e0; --muted: #9aa0a4; --line: #34383c;
+    --accent: #f0b232; --accent-ink: #17191b; --wall: #0d0e0f; --floor: #2a2d30; --load: #5b4a1f;
+    --good: #5cc07a; --warn: #e09a52; --away: #6c7276; --bot: #4f8fdb; --bot-ink: #0d0e0f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #17191b; --surface: #202326; --ink: #e8e6e0; --muted: #9aa0a4; --line: #34383c;
+  --accent: #f0b232; --accent-ink: #17191b; --wall: #0d0e0f; --floor: #2a2d30; --load: #5b4a1f;
+  --good: #5cc07a; --warn: #e09a52; --away: #6c7276; --bot: #4f8fdb; --bot-ink: #0d0e0f;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 40px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
+h1 { font-family: var(--display); font-weight: 700; font-size: 34px; line-height: 1; margin: 0; letter-spacing: .01em; text-transform: uppercase; }
+h1 span { background: var(--accent); color: var(--accent-ink); padding: 0 6px; }
+.sub { color: var(--muted); margin: 6px 0 0; max-width: 62ch; }
+nav { display: flex; flex-wrap: wrap; gap: 6px; }
+nav a {
+  font-family: var(--display); font-weight: 600; font-size: 17px; text-transform: uppercase; letter-spacing: .04em;
+  text-decoration: none; color: var(--ink); padding: 6px 12px; border: 1.5px solid var(--line); background: var(--surface);
+}
+nav a[aria-current="page"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+nav a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.brief { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; }
+.brief p { margin: 0 0 8px; max-width: 68ch; }
+.brief h2 { font-family: var(--display); font-weight: 600; font-size: 22px; text-transform: uppercase; margin: 0 0 6px; letter-spacing: .02em; }
+.specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); align-self: start; }
+.specs div { background: var(--surface); padding: 8px 10px; }
+.specs dt { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.specs dd { margin: 0; font-family: var(--mono); font-size: 15px; font-variant-numeric: tabular-nums; }
+.watch { border-left: 4px solid var(--accent); padding: 4px 0 4px 12px; }
+
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.floor { background: var(--surface); border: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.canvas-box { overflow-x: auto; }
+canvas { display: block; margin: 0 auto; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.controls button {
+  font-family: var(--display); font-weight: 600; font-size: 16px; text-transform: uppercase; letter-spacing: .04em;
+  background: var(--accent); color: var(--accent-ink); border: 0; padding: 6px 14px; cursor: pointer; min-width: 84px;
+}
+.controls button.ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--line); min-width: 0; padding: 5px 10px; }
+.controls input[type=range] { flex: 1 1 200px; accent-color: var(--accent); min-width: 0; }
+.readout { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.readout b { color: var(--ink); font-weight: 500; }
+select { font-family: var(--mono); font-size: 13px; background: var(--surface); color: var(--ink); border: 1.5px solid var(--line); padding: 4px; }
+
+.panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.panel h3 { font-family: var(--display); font-weight: 600; font-size: 16px; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 6px; color: var(--muted); }
+.score { display: flex; gap: 18px; align-items: baseline; }
+.score .big { font-family: var(--display); font-weight: 700; font-size: 46px; line-height: 1; font-variant-numeric: tabular-nums; }
+.score .small { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.trucks, .bots { display: flex; flex-direction: column; gap: 6px; }
+.truck { background: var(--surface); border: 1px solid var(--line); padding: 7px 9px; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; }
+.tid { font-family: var(--mono); font-size: 13px; font-weight: 500; }
+.pill { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; padding: 1px 7px; border-radius: 999px; justify-self: start; font-weight: 600; }
+.pill.d { background: var(--good); color: var(--surface); }
+.pill.l, .pill.a, .pill.r { background: var(--away); color: var(--surface); }
+.chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 3px; }
+.chip { font-family: var(--mono); font-size: 11px; padding: 0 5px; border: 1.5px solid var(--c); color: var(--ink); line-height: 17px; }
+.chip.done { background: var(--c); color: #fff; border-color: var(--c); }
+.bots { max-height: 300px; overflow-y: auto; }
+.botrow { display: grid; grid-template-columns: 62px 104px 1fr; gap: 6px; align-items: center; font-size: 13px; padding: 2px 0; border-bottom: 1px solid var(--line); }
+.botrow .id { font-family: var(--mono); }
+.botrow .act { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.inv { display: flex; gap: 3px; flex-wrap: wrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 4px; }
+.legend i { width: 10px; height: 10px; display: inline-block; background: var(--c); }
+
+.summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.card { background: var(--surface); border: 1px solid var(--line); padding: 12px 14px; min-width: 0; }
+.card h3 { font-family: var(--display); font-weight: 600; font-size: 18px; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
+.bar { display: flex; height: 22px; width: 100%; }
+.bar div { height: 100%; }
+.barkey { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 13px; }
+.barkey span { display: inline-flex; gap: 5px; align-items: center; font-variant-numeric: tabular-nums; }
+.barkey i { width: 10px; height: 10px; background: var(--c); display: inline-block; }
+.note { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+svg text { fill: var(--muted); font-family: var(--mono); font-size: 10px; }
+footer { color: var(--muted); font-size: 13px; max-width: 80ch; }
+
+@media (max-width: 860px) {
+  .stage, .brief, .summary { grid-template-columns: minmax(0, 1fr); }
+  .bots { max-height: 220px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1><span>Grocery Bot</span> replays</h1>
+      <p class="sub">One simulated game per difficulty, played by the current bot. Each round every robot moves one cell, picks an item from an adjacent shelf, loads at its truck, or waits.</p>
+    </div>
+    <nav id="tabs" aria-label="Difficulty"></nav>
+  </header>
+
+  <section class="brief">
+    <div>
+      <h2 id="bTitle"></h2>
+      <p id="bHow"></p>
+      <p class="watch" id="bWatch"></p>
+    </div>
+    <dl class="specs" id="specs"></dl>
+  </section>
+
+  <section class="stage">
+    <div class="floor">
+      <div class="canvas-box"><canvas id="cv" aria-label="Store floor plan replay"></canvas></div>
+      <div class="controls">
+        <button id="play" type="button">Play</button>
+        <button id="back" class="ghost" type="button" aria-label="Previous round">◀</button>
+        <button id="fwd" class="ghost" type="button" aria-label="Next round">▶</button>
+        <input id="scrub" type="range" min="0" value="0" aria-label="Round">
+        <label class="readout" for="speed">Speed
+          <select id="speed"><option value="2">2 r/s</option><option value="5">5 r/s</option><option value="10" selected>10 r/s</option><option value="25">25 r/s</option></select>
+        </label>
+        <span class="readout">Round <b id="rnd">0</b>/<span id="maxr"></span></span>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <aside class="panel">
+      <div class="score"><div><div class="big" id="score">0</div><div class="small">points</div></div><div class="small"><b id="orders">0</b> orders done<br><span id="carried">0</span> items being carried</div></div>
+      <div><h3>Trucks and their orders</h3><div class="trucks" id="trucks"></div></div>
+      <div><h3>Robots</h3><div class="bots" id="bots"></div></div>
+    </aside>
+  </section>
+
+  <section class="summary">
+    <div class="card">
+      <h3>Where robot time goes</h3>
+      <div class="bar" id="bar"></div>
+      <div class="barkey" id="barkey"></div>
+      <p class="note" id="barnote"></p>
+    </div>
+    <div class="card">
+      <h3>Score through the game</h3>
+      <svg id="spark" width="100%" height="120" role="img" aria-label="Score by round"></svg>
+      <p class="note" id="sparknote"></p>
+    </div>
+  </section>
+
+  <footer>Replays come from the local simulator (validated to match ranked games exactly) using the bot currently used for ranked games (__COMMIT__), seed 3 for every store. Scores in a single game vary: Medium ranked games spread about ±15 points.</footer>
+</div>
+
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const STORES = ["easy", "medium", "hard", "expert", "nightmare", "nm_aisle", "nm_spawn", "nm_pbs", "nm_nocoll"];
+const INFO = {
+  easy: {
+    name: "Easy", order: "3–4", away: "6–10", best: 202,
+    how: "One robot, two trucks (Rust bot). Every round it runs a beam search over its next stops (pick an item at a shelf-side cell, or load at a truck), keeping the best partial plans by points plus useful carried items. New: whenever a truck would finish its order inside the plan, the search imagines a random next order (real order sizes, random item types); it does this for 3 different guesses (80 plans each, 40 rounds ahead) and takes the first step most guesses agree on. +4.2 points over the plain beam search on 32 fresh simulator games; ranked best 202.",
+    watch: "Watch it pick milk or apples straight from a load cell (those shelves touch the bay row) and load in the next round, and keep a spare item in hand that the next order is likely to want.",
+  },
+  medium: {
+    name: "Medium", order: "3–5", away: "7–13", best: 286,
+    how: "Three robots, three trucks (Rust bot). A central planner assigns order items to robots by regret insertion (Chen et al., 2021), aiming to finish each truck's order soonest; any robot can serve any truck. New: each robot's plan covers its next two trips, so items nobody can carry yet are grouped into a sensible next trip instead of being grabbed one by one later (+10.5 and +7.8 points in two 32-game simulator tests). Paths come from space-time A* with reservations, and each round several randomized robot priority orders are tried and the best joint plan is kept (Bennewitz, Burgard and Thrun, 2002).",
+    watch: "Robots share trucks and plan two trips ahead: watch a robot finish a load and head straight for items it was already given for its next trip.",
+  },
+  hard: {
+    name: "Hard", order: "3–5", away: "7–13", best: 274,
+    how: "Five robots, three trucks (Rust bot). Same planner as Medium: regret-insertion assignment, space-time A* with reservations, and randomized priority orders. Robots carrying items for a truck that is still away wait on staging cells off the top row.",
+    watch: "Several robots work for the same truck. Watch them pre-pick the next order while its truck is away, then queue for the three load cells when it docks.",
+  },
+  expert: {
+    name: "Expert", order: "4–6", away: "12–20", best: 313,
+    how: "Ten robots, four trucks, longer truck trips (Rust bot). Same planner as Hard, plus extra weight on finishing orders that are almost complete, and idle robots waiting at central cells (not in the outermost columns).",
+    watch: "The 1-wide aisles and the top row get crowded. Idle robots wait at the cross row in the middle, close to every shelf.",
+  },
+  nightmare: {
+    name: "Nightmare", order: "4–7", away: "15–25", best: 727,
+    how: "Twenty robots, six trucks, 500 rounds (Rust bot). Same planner, with 2.5× planning time while the game clock allows and 40 randomized priority orders per round. Idle robots wait at central cells away from the outer columns.",
+    watch: "Traffic is the main loss here: with collisions switched off in our simulator the same planner reaches ~890 (trucks wait ~12 rounds instead of ~22), so watch the single-lane bay row, where robots walking between bays block each other. Tested and not used (all worse): a joint path planner (priority-based search), one-way and tolled bay row, robots kept to their own aisle (each aisle holds only 3–7 of the 21 item types, so aisle-bound robots sit idle while others are overloaded), and robots parked on the collision-free spawn tile.",
+  },
+  nm_aisle: {
+    name: "Test: own aisles", order: "4–7", away: "15–25", best: 727,
+    how: "TESTED, NOT USED. Nightmare with each robot given a home aisle (20 robots over 7 aisles, about 3 each); picking from another aisle costs 8 extra in the planner. 4-game simulator average 646 vs 684.5 for the current bot (a light cost of 3 gave 666, a strict 30 gave 620).",
+    watch: "Watch robots in the same aisle queue for the few item types their aisle holds (each aisle reaches only 3–7 of the 21 types), while robots of aisles whose types are not wanted stand idle. The bay row is as busy as before.",
+  },
+  nm_spawn: {
+    name: "Test: spawn parking", order: "4–7", away: "15–25", best: 727,
+    how: "TESTED, NOT USED. Only 14 robots work; the other 6 stay all game on the spawn tile (bottom right), the one tile where robots do not block each other. 4-game simulator average 642 vs 684.5 (16 robots: 648, 12: 608).",
+    watch: "The floor is calmer, but fewer robots deliver less: trucks still wait for their last items.",
+  },
+  nm_pbs: {
+    name: "Test: joint planner", order: "4–7", away: "15–25", best: 727,
+    how: "TESTED, NOT USED. Movement by windowed priority-based search: robots first plan alone, then each collision in the next 8 rounds is split into 'A goes first' / 'B goes first' and the one that yields re-plans. Collision-free in 492 of 500 rounds, but 612 average vs 684.5 (window 18: 681, same as the current planner).",
+    watch: "Paths are conflict-free for 8 rounds but short-sighted: watch robots commit to routes that run into traffic just beyond the window.",
+  },
+  nm_nocoll: {
+    name: "Test: no collisions", order: "4–7", away: "15–25", best: 727,
+    how: "NOT POSSIBLE IN REAL GAMES (the server blocks moves into occupied cells). Our simulator with collisions switched off and the planner ignoring other robots, to measure what traffic costs: seed 501 scored 890 vs 668, trucks waited ~12 rounds instead of ~22.",
+    watch: "Robots walk straight through each other (several can share a cell), especially on the bay row: this is the gap between our bot and a traffic-free world.",
+  },
+};
+function truckColor(k) { return `hsl(${(k * 60 + 15) % 360} 70% 40%)`; }
+const ACTN = { u: "move", d: "move", l: "move", r: "move", p: "pick up", L: "load", w: "wait" };
+const STATE = { d: "docked", l: "leaving", a: "away", r: "arriving" };
+
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function typeColor(k, n) {
+  const h = Math.round((k * 360 / n + 18) % 360);
+  return `hsl(${h} 58% 46%)`;
+}
+
+let store = "easy", G = null, frame = 0, playing = false, last = 0, acc = 0;
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const scrub = document.getElementById("scrub");
+
+function truckState(t) { return t[0] === "a" && t[1] <= 1 ? "r" : t[0]; }
+
+function buildTabs() {
+  const nav = document.getElementById("tabs");
+  nav.innerHTML = STORES.map(s => `<a href="#${s}" data-s="${s}">${INFO[s].name}</a>`).join("");
+}
+
+function load(s) {
+  store = STORES.includes(s) ? s : "easy";
+  G = DATA[store];
+  document.querySelectorAll("#tabs a").forEach(a => {
+    if (a.dataset.s === store) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  const I = INFO[store];
+  document.getElementById("bTitle").textContent = `${I.name}: what the bot does`;
+  document.getElementById("bHow").textContent = I.how;
+  document.getElementById("bWatch").textContent = I.watch;
+  const nb = G.frames[0].b.length, nt = G.trucks.length;
+  const specs = [
+    ["Robots", nb], ["Trucks", nt], ["Item types", G.types.length], ["Grid", `${G.w}×${G.h}`],
+    ["Order size", I.order], ["Truck away", `${I.away} rds`], ["This replay", `${G.score} pts`], ["Best ranked", `${I.best} pts`],
+  ];
+  document.getElementById("specs").innerHTML = specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+  document.getElementById("legend").innerHTML =
+    G.types.map((t, k) => `<span style="--c:${typeColor(k, G.types.length)}"><i></i>${t}</span>`).join("") +
+    `<span style="--c:var(--load)"><i></i>load cell</span>` +
+    (G.home ? G.trucks.map((t, k) => `<span style="--c:${truckColor(k)}"><i></i>robots of T${k}</span>`).join("") : "");
+  scrub.max = G.frames.length - 1;
+  document.getElementById("maxr").textContent = G.frames.length - 1;
+  frame = 0; playing = false; acc = 0;
+  document.getElementById("play").textContent = "Play";
+  summary();
+  resize();
+}
+
+let cell = 30;
+function resize() {
+  const box = cv.parentElement.clientWidth;
+  cell = Math.max(10, Math.min(44, Math.floor(box / G.w)));
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = G.w * cell * dpr; cv.height = (G.h + 1) * cell * dpr;
+  cv.style.width = G.w * cell + "px"; cv.style.height = (G.h + 1) * cell + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw(frame);
+}
+
+function draw(f) {
+  const i0 = Math.floor(f), i1 = Math.min(i0 + 1, G.frames.length - 1), u = f - i0;
+  const F = G.frames[i0], N = G.frames[i1];
+  const top = cell; // one row above the grid for trucks
+  ctx.fillStyle = css("--floor"); ctx.fillRect(0, 0, G.w * cell, (G.h + 1) * cell);
+  ctx.fillStyle = css("--bg"); ctx.fillRect(0, 0, G.w * cell, top);
+  // load cells
+  ctx.fillStyle = css("--load");
+  G.trucks.forEach(t => t.cells.forEach(([x, y]) => ctx.fillRect(x * cell, top + y * cell, cell, cell)));
+  // walls
+  ctx.fillStyle = css("--wall");
+  G.walls.forEach(([x, y]) => ctx.fillRect(x * cell, top + y * cell, cell, cell));
+  // shelves
+  const nT = G.types.length;
+  G.items.forEach(([x, y, k]) => {
+    ctx.fillStyle = typeColor(k, nT);
+    ctx.fillRect(x * cell + 1, top + y * cell + 1, cell - 2, cell - 2);
+    if (cell >= 26) {
+      ctx.fillStyle = "#fff"; ctx.font = `500 ${Math.round(cell * 0.3)}px "IBM Plex Mono", monospace`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(G.types[k].slice(0, 2), x * cell + cell / 2, top + y * cell + cell / 2);
+    }
+  });
+  // spawn
+  ctx.strokeStyle = css("--muted"); ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
+  ctx.strokeRect(G.spawn[0] * cell + 2, top + G.spawn[1] * cell + 2, cell - 4, cell - 4); ctx.setLineDash([]);
+  // trucks above their bays
+  G.trucks.forEach((t, k) => {
+    const st = truckState(F.t[k]);
+    const xs = t.cells.map(c => c[0]);
+    const x0 = Math.min(...xs) * cell, wdt = (Math.max(...xs) - Math.min(...xs) + 1) * cell;
+    let off = 0;
+    if (st === "a") off = -top * 0.7; else if (st === "l") off = -top * 0.35 * u; else if (st === "r") off = -top * 0.35 * (1 - u);
+    ctx.globalAlpha = st === "d" ? 1 : 0.45;
+    ctx.fillStyle = st === "d" ? css("--good") : css("--away");
+    ctx.fillRect(x0 + 2, 2 + off, wdt - 4, top - 4);
+    ctx.globalAlpha = 1;
+    if (G.home) { ctx.fillStyle = truckColor(k); ctx.fillRect(x0 + 2, top - 6 + off, wdt - 4, 4); }
+    ctx.fillStyle = css("--surface"); ctx.font = `600 ${Math.max(9, Math.round(cell * 0.38))}px "Barlow Condensed", sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const req = F.t[k][2].length, del = F.t[k][3].length;
+    const label = st === "d" ? `T${k} ${del}/${req}` : `T${k} back in ${F.t[k][1]}`;
+    if (st !== "a") ctx.fillText(label, x0 + wdt / 2, top / 2 + off);
+    else { ctx.fillStyle = css("--muted"); ctx.fillText(label, x0 + wdt / 2, top / 2); }
+  });
+  // aisle zones
+  if (G.segs) {
+    ctx.strokeStyle = css("--muted"); ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+    ctx.font = `500 ${Math.max(8, Math.round(cell * 0.28))}px "IBM Plex Mono", monospace`;
+    G.segs.forEach((seg, k) => {
+      const xs = seg.map(c => c[0]), ys = seg.map(c => c[1]);
+      const x0 = Math.min(...xs) * cell, y0 = top + Math.min(...ys) * cell;
+      const wd = (Math.max(...xs) - Math.min(...xs) + 1) * cell, ht = (Math.max(...ys) - Math.min(...ys) + 1) * cell;
+      ctx.strokeRect(x0 + 1.5, y0 + 1.5, wd - 3, ht - 3);
+      ctx.fillStyle = css("--muted"); ctx.textAlign = "center"; ctx.textBaseline = "top";
+      ctx.fillText(`A${k}`, x0 + wd / 2, y0 + ht / 2 - cell * 0.15);
+    });
+    ctx.setLineDash([]);
+  }
+  // bots (interpolated)
+  const r = cell * 0.36;
+  F.b.forEach((b, id) => {
+    const nb = N.b[id];
+    const x = (b[0] + (nb[0] - b[0]) * u + 0.5) * cell, y = top + (b[1] + (nb[1] - b[1]) * u + 0.5) * cell;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = G.home ? truckColor(G.home[id]) : css("--bot"); ctx.fill();
+    if (b[3] === "p" || b[3] === "L") { ctx.lineWidth = 2.5; ctx.strokeStyle = css("--accent"); ctx.stroke(); }
+    if (cell >= 18) {
+      ctx.fillStyle = css("--bot-ink"); ctx.font = `600 ${Math.round(cell * 0.32)}px "IBM Plex Mono", monospace`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(id, x, y + 0.5);
+    }
+    // inventory dots
+    const inv = (u < 0.5 ? b : nb)[2];
+    inv.forEach((k, j) => {
+      ctx.beginPath();
+      ctx.arc(x - r * 0.75 + j * r * 0.75, y + r + 1, Math.max(2, cell * 0.09), 0, Math.PI * 2);
+      ctx.fillStyle = typeColor(k, nT); ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = css("--floor"); ctx.stroke();
+    });
+  });
+}
+
+function chips(req, del) {
+  const left = {}; del.forEach(k => left[k] = (left[k] || 0) + 1);
+  return req.slice().sort((a, b) => a - b).map(k => {
+    const done = left[k] > 0; if (done) left[k]--;
+    return `<span class="chip${done ? " done" : ""}" style="--c:${typeColor(k, G.types.length)}">${G.types[k]}</span>`;
+  }).join("");
+}
+
+function panel(i) {
+  const F = G.frames[i];
+  document.getElementById("score").textContent = F.s;
+  document.getElementById("orders").textContent = F.o;
+  document.getElementById("carried").textContent = F.b.reduce((a, b) => a + b[2].length, 0);
+  document.getElementById("rnd").textContent = i;
+  scrub.value = i;
+  document.getElementById("trucks").innerHTML = F.t.map((t, k) => {
+    const st = truckState(t);
+    const when = st === "d" ? "" : ` · back in ${t[1]}`;
+    return `<div class="truck"><span class="tid">T${k}</span><span class="pill ${st}">${STATE[st]}${when}</span><div class="chips">${chips(t[2], t[3])}</div></div>`;
+  }).join("");
+  document.getElementById("bots").innerHTML = F.b.map((b, id) => {
+    const own = "";
+    const zone = G.home ? ` · T${G.home[id]} A${G.zone[id]}` : "";
+    return `<div class="botrow"><span class="id">R${id}${own}</span><span class="act">${i < G.frames.length - 1 ? ACTN[b[3]] : "–"}${zone}</span><span class="inv">${
+      b[2].map(k => `<span class="chip" style="--c:${typeColor(k, G.types.length)}">${G.types[k]}</span>`).join("") || '<span class="act">empty</span>'}</span></div>`;
+  }).join("");
+}
+
+function summary() {
+  const cnt = { move: 0, "pick up": 0, load: 0, wait: 0 };
+  let docked = 0, slots = 0;
+  G.frames.slice(0, -1).forEach(F => {
+    F.b.forEach(b => cnt[ACTN[b[3]]]++);
+    F.t.forEach(t => { slots++; if (t[0] === "d") docked++; });
+  });
+  const tot = Object.values(cnt).reduce((a, b) => a + b, 0);
+  const col = { move: css("--bot"), "pick up": css("--accent"), load: css("--good"), wait: css("--away") };
+  document.getElementById("bar").innerHTML = Object.entries(cnt).map(([k, v]) => `<div style="width:${100 * v / tot}%;background:${col[k]}" title="${k}"></div>`).join("");
+  document.getElementById("barkey").innerHTML = Object.entries(cnt).map(([k, v]) => `<span style="--c:${col[k]}"><i></i>${k} ${(100 * v / tot).toFixed(0)}%</span>`).join("");
+  document.getElementById("barnote").textContent =
+    `${tot.toLocaleString()} robot-rounds. Trucks were docked ${(100 * docked / slots).toFixed(0)}% of the time; a docked truck earns nothing until robots bring its items. ${G.delivered} items delivered, ${G.orders} orders completed.`;
+  // sparkline
+  const svg = document.getElementById("spark");
+  const W = svg.clientWidth || 500, H = 120, pl = 34, pb = 18, pt = 6, pr = 8;
+  const n = G.frames.length - 1, maxS = G.score;
+  const sx = i => pl + (W - pl - pr) * i / n, sy = v => pt + (H - pt - pb) * (1 - v / maxS);
+  const pts = G.frames.map((F, i) => `${sx(i).toFixed(1)},${sy(F.s).toFixed(1)}`).join(" ");
+  const ticks = [0, Math.round(n / 2), n];
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML =
+    `<line x1="${pl}" x2="${W - pr}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line)"/>` +
+    `<line x1="${pl}" x2="${W - pr}" y1="${sy(maxS)}" y2="${sy(maxS)}" stroke="var(--line)" stroke-dasharray="2 3"/>` +
+    `<polygon points="${sx(0)},${sy(0)} ${pts} ${sx(n)},${sy(0)}" fill="var(--accent)" opacity=".18"/>` +
+    `<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2"/>` +
+    `<text x="${pl - 4}" y="${sy(maxS) + 3}" text-anchor="end">${maxS}</text><text x="${pl - 4}" y="${sy(0) + 3}" text-anchor="end">0</text>` +
+    ticks.map(t => `<text x="${sx(t)}" y="${H - 4}" text-anchor="middle">${t}</text>`).join("") +
+    `<line id="cursor" x1="${sx(0)}" x2="${sx(0)}" y1="${pt}" y2="${H - pb}" stroke="var(--ink)" stroke-width="1"/>`;
+  svg._sx = sx;
+  document.getElementById("sparknote").textContent =
+    `Steps are completed orders (+5 on top of +1 per item). Steady slope means the robots keep a constant pace; ${(G.score / n).toFixed(2)} points per round on average.`;
+}
+
+function show(f) {
+  frame = Math.max(0, Math.min(f, G.frames.length - 1));
+  draw(frame);
+  const i = Math.floor(frame);
+  if (i !== show._i || show._s !== store) { panel(i); show._i = i; show._s = store; }
+  const svg = document.getElementById("spark"), c = document.getElementById("cursor");
+  if (c && svg._sx) { const x = svg._sx(frame); c.setAttribute("x1", x); c.setAttribute("x2", x); }
+}
+
+function tick(ts) {
+  if (playing) {
+    const dt = last ? (ts - last) / 1000 : 0;
+    const sp = +document.getElementById("speed").value;
+    let f = frame + dt * sp;
+    if (f >= G.frames.length - 1) { f = G.frames.length - 1; setPlaying(false); }
+    show(f);
+  }
+  last = ts;
+  requestAnimationFrame(tick);
+}
+function setPlaying(p) {
+  playing = p;
+  if (p && frame >= G.frames.length - 1) frame = 0;
+  document.getElementById("play").textContent = p ? "Pause" : "Play";
+}
+
+document.getElementById("play").addEventListener("click", () => setPlaying(!playing));
+document.getElementById("back").addEventListener("click", () => { setPlaying(false); show(Math.ceil(frame) - 1); });
+document.getElementById("fwd").addEventListener("click", () => { setPlaying(false); show(Math.floor(frame) + 1); });
+scrub.addEventListener("input", () => { setPlaying(false); show(+scrub.value); });
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+  if (e.key === " ") { e.preventDefault(); setPlaying(!playing); }
+  if (e.key === "ArrowRight") { setPlaying(false); show(Math.floor(frame) + 1); }
+  if (e.key === "ArrowLeft") { setPlaying(false); show(Math.ceil(frame) - 1); }
+});
+window.addEventListener("resize", () => { resize(); summary(); show(frame); });
+window.addEventListener("hashchange", () => { load(location.hash.slice(1)); show(0); });
+const mq = matchMedia("(prefers-color-scheme: dark)");
+mq.addEventListener && mq.addEventListener("change", () => { summary(); show(frame); });
+new MutationObserver(() => { summary(); show(frame); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+buildTabs();
+load(location.hash.slice(1));
+show(Math.min(60, G.frames.length - 1));
+requestAnimationFrame(tick);
+document.fonts && document.fonts.ready.then(() => show(frame));
+</script>
