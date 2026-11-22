@@ -5,8 +5,8 @@ Online games use the daily allowance (50/day); offline benchmarks do not.
 
 ## Working rules (from the user)
 
-- Do not test the user's own ideas in the simulator (including recording replays of them) unless the user
-  explicitly asks for it (2026-11-22).
+- Do not test the user's own ideas in the simulator unless the user explicitly asks for it (2026-11-22).
+  One recorded replay on the replay page so the user can see the idea is fine; no multi-seed benchmarks.
 
 ## Online games (recorded on grocerybot.no)
 
@@ -783,6 +783,10 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   `LOOP_SPEC` copies. Nightmare 4 seeds: gap 6 only 96.8; gap 6 + stock 3 45.5; gap 8 + stock 2 78.5. Stock
   can only leave a bot by being loaded into a truck that wants it, so full bots cannot take the items that
   are needed. Replay tab shows gap 8 + stock 3 (seed 3: 49).
+- Two disjoint conveyor loops (user idea, `GB_LOOP_SPLIT=1` with LOOP): lanes split into a left loop
+  (x 1, 5, 9, 13; trucks T0–T2) and a right loop (x 14–28; T2–T5), each a serpentine with its own return
+  along the bottom row; bots split by loop length; spacing and stock as above. Not benchmarked (user rule);
+  one replay on the page (seed 3: 47).
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint

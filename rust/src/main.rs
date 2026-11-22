@@ -2048,6 +2048,8 @@ struct Brain {
     loop_next: Vec<u16>, // LOOP: next cell on the conveyor loop (u16::MAX = not on loop)
     loop_idx: Vec<i32>,
     loop_len: usize,
+    loop_lens: Vec<usize>,
+    loop_id: Vec<i8>,
     last_seg: Vec<i16>,
     ph_hold: Vec<Vec<(u8, usize, u32)>>, // guessed (phantom) items carried: (type, truck, truck generation)
     solo_done: Vec<u32>,
@@ -2106,6 +2108,8 @@ impl Brain {
             loop_next: vec![],
             loop_idx: vec![],
             loop_len: 0,
+            loop_lens: vec![],
+            loop_id: vec![],
             last_seg: vec![],
             ph_hold: vec![],
             solo_done: vec![],
@@ -2149,6 +2153,8 @@ impl Brain {
         self.loop_next = vec![];
         self.loop_idx = vec![];
         self.loop_len = 0;
+        self.loop_lens = vec![];
+        self.loop_id = vec![];
         self.last_seg = vec![-1; nb];
         self.ph_hold = vec![vec![]; nb];
         self.solo_done = vec![];
@@ -3143,11 +3149,25 @@ impl Brain {
     fn build_loop(&mut self) {
         let st = self.store.as_ref().unwrap();
         let (w, h, n) = (st.w, st.h, st.n);
-        let mut lanes: Vec<i32> = (0..w).filter(|&x| (0..n).any(|c| st.aisle_of[c] >= 0 && c as i32 % w == x)).collect();
-        lanes.sort();
+        let mut all_lanes: Vec<i32> = (0..w).filter(|&x| (0..n).any(|c| st.aisle_of[c] >= 0 && c as i32 % w == x)).collect();
+        all_lanes.sort();
         let ytop = (0..n).filter(|&c| st.load_mask[c]).map(|c| c as i32 / w).min().unwrap_or(1);
         let (yb, yret) = (h - 3, h - 2);
         let cell = |x: i32, y: i32| (y * w + x) as u16;
+        // LOOP_SPLIT: two disjoint loops (left / right halves of the lanes, each an even count).
+        let groups: Vec<Vec<i32>> = if tune_i("LOOP_SPLIT", 0) == 1 && all_lanes.len() >= 4 {
+            let mut k = all_lanes.len() / 2;
+            if k % 2 == 1 { k -= 1; }
+            vec![all_lanes[..k].to_vec(), all_lanes[k..].to_vec()]
+        } else {
+            vec![all_lanes.clone()]
+        };
+        let mut next = vec![u16::MAX; n];
+        let mut idx = vec![-1i32; n];
+        let mut lid = vec![-1i8; n];
+        let mut lens = vec![];
+        for (gi, lanes0) in groups.iter().enumerate() {
+        let mut lanes = lanes0.clone();
         let mut seq: Vec<u16> = vec![];
         let mut push = |c: u16, seq: &mut Vec<u16>| { if seq.last() != Some(&c) { seq.push(c); } };
         if lanes.len() < 2 || lanes.len() % 2 == 1 {
@@ -3171,19 +3191,22 @@ impl Brain {
         let xl = *lanes.last().unwrap();
         for x in (x0..xl).rev() { push(cell(x, yret), &mut seq); }
         if seq.last() == Some(&cell(x0, yret)) { seq.pop(); }
-        let mut next = vec![u16::MAX; n];
-        let mut idx = vec![-1i32; n];
         for (i, &c) in seq.iter().enumerate() {
             if idx[c as usize] >= 0 || !st.walk[c as usize] {
                 log(&format!("loop: bad cell {} at {}", c, i));
             }
             idx[c as usize] = i as i32;
+            lid[c as usize] = gi as i8;
             next[c as usize] = seq[(i + 1) % seq.len()];
         }
-        self.loop_len = seq.len();
+        log(&format!("loop {}: {} cells, lanes {:?}", gi, seq.len(), lanes));
+        lens.push(seq.len());
+        }
+        self.loop_len = lens[0];
+        self.loop_lens = lens;
+        self.loop_id = lid;
         self.loop_next = next;
         self.loop_idx = idx;
-        log(&format!("loop: {} cells, lanes {:?}", seq.len(), lanes));
     }
 
     fn loop_step(&mut self, p: &Parsed) -> Vec<Action> {
@@ -3213,15 +3236,28 @@ impl Brain {
         let gap_min = tune_i("LOOP_GAP", 0) as i32;
         let release = tune_i("LOOP_RELEASE", 0) as i64;
         let spec_copies = tune_i("LOOP_SPEC", 0) as i16;
-        let ll = self.loop_len as i32;
-        // Loop positions of bots that have left the spawn tile.
-        let on_loop: Vec<i32> = (0..nb).map(|b| if Some(p.pos[b]) == st.spawn { -1 } else { self.loop_idx[p.pos[b] as usize] }).collect();
+        // Bot -> loop: split by loop length (LOOP_SPLIT); bot b's loop is fixed for the game.
+        let nl = self.loop_lens.len().max(1);
+        let total: usize = self.loop_lens.iter().sum::<usize>().max(1);
+        let my_loop: Vec<i8> = (0..nb).map(|b| {
+            let mut acc = 0usize;
+            for (k, &l) in self.loop_lens.iter().enumerate() {
+                acc += l;
+                if b * total < acc * nb { return k as i8; }
+            }
+            (nl - 1) as i8
+        }).collect();
+        // Loop positions of bots on their own loop (others are at spawn or in transit).
+        let on_loop: Vec<i32> = (0..nb).map(|b| {
+            let c = p.pos[b] as usize;
+            if Some(p.pos[b]) == st.spawn || self.loop_id[c] != my_loop[b] { -1 } else { self.loop_idx[c] }
+        }).collect();
         let mut released = 0i64;
         for b in 0..nb {
             let pb = p.pos[b];
             // 0. Spacing: leave the spawn tile one at a time; keep at least LOOP_GAP cells to the bot ahead.
             if Some(pb) == st.spawn && release > 0 {
-                let out = (0..nb).filter(|&o| on_loop[o] >= 0).count() as i64;
+                let out = (0..nb).filter(|&o| Some(p.pos[o]) != st.spawn).count() as i64;
                 if p.round < (out + released) * release || released > 0 {
                     continue;
                 }
@@ -3229,7 +3265,8 @@ impl Brain {
             }
             if gap_min > 0 && on_loop[b] >= 0 {
                 let me = on_loop[b];
-                let ahead = (0..nb).filter(|&o| o != b && on_loop[o] >= 0).map(|o| (on_loop[o] - me).rem_euclid(ll)).filter(|&g| g > 0).min();
+                let ll = self.loop_lens[my_loop[b] as usize] as i32;
+                let ahead = (0..nb).filter(|&o| o != b && on_loop[o] >= 0 && my_loop[o] == my_loop[b]).map(|o| (on_loop[o] - me).rem_euclid(ll)).filter(|&g| g > 0).min();
                 if let Some(g) = ahead {
                     if g < gap_min {
                         // Still allowed to load/pick in place below; only forward moves are held back.
@@ -3292,9 +3329,15 @@ impl Brain {
                     }
                 }
             }
-            // 3. Step forward on the loop (off-loop bots head for the nearest loop cell).
+            // 3. Step forward on the own loop; bots not yet on it walk toward it.
+            let cur_loop = self.loop_id.get(pb as usize).copied().unwrap_or(-1);
             let nx = self.loop_next.get(pb as usize).copied().unwrap_or(u16::MAX);
-            if nx != u16::MAX {
+            if cur_loop >= 0 && cur_loop != my_loop[b] {
+                let cells: Vec<u16> = (0..st.n).filter(|&c| self.loop_id[c] == my_loop[b]).map(|c| c as u16).collect();
+                let dm = st.dist_to_set(&cells);
+                let step = st.nbrs[pb as usize].iter().copied().min_by_key(|&c| dm[c as usize]);
+                if let Some(c) = step { acts[b] = self.move_to(pb, c); }
+            } else if nx != u16::MAX {
                 acts[b] = self.move_to(pb, nx);
             } else {
                 let tgt = st.nbrs[pb as usize].iter().copied().find(|&c| self.loop_idx[c as usize] >= 0);
