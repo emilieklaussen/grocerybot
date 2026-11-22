@@ -840,6 +840,7 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   order is better by more than M; aimed at head-on flip-flops on the bay row), Nightmare 16 seeds vs 720.2:
   M 3 −5.8 ± 15.6, M 8 −7.5 ± 14.0 (4 seeds had shown +19.5).
   Expert (32 seeds vs 286.7) STICKY 3 +2.8 ± 5.6; Hard (vs 263.4) −1.8 ± 4.9.
+- ❌ Expert planner knobs (32 seeds vs 286.7): `NEAREST` 10 +1.4 ± 5.4, `PP_TRIES` 40 +3.4 ± 4.7 — within noise.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
