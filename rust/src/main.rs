@@ -406,7 +406,11 @@ impl Store {
         } else {
             vec![false; n]
         };
-        let mut parking: Vec<u16> = walk_cells.iter().copied().filter(|&c| !near(c as i32 / w) && !access_mask[c as usize] && !cut[c as usize]).collect();
+        // NOTHIN: no parking on a one-cell-high cross row (a fully walkable row between two shelf rows):
+        // parked bots there block the junctions of every aisle with the only lateral corridor.
+        let full = |y: i32| y > 0 && y < st.h - 1 && (1..w - 1).all(|x| st.walk[(y * w + x) as usize]);
+        let thin = |y: i32| tune_i("NOTHIN", 0) == 1 && full(y) && !full(y - 1) && !full(y + 1);
+        let mut parking: Vec<u16> = walk_cells.iter().copied().filter(|&c| !near(c as i32 / w) && !access_mask[c as usize] && !cut[c as usize] && !thin(c as i32 / w)).collect();
         if parking.len() < nb + 4 {
             parking = walk_cells.iter().copied().filter(|&c| !near(c as i32 / w)).collect();
             if parking.is_empty() {
