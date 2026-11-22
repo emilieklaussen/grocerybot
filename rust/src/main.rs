@@ -2052,6 +2052,7 @@ struct Brain {
     loop_joined: Vec<bool>,
     loop_id: Vec<i8>,
     loop_seqs: Vec<Vec<u16>>,
+    loop_next_truck: Vec<i8>, // next truck whose load cell lies ahead on the loop (-1 none)
     last_seg: Vec<i16>,
     ph_hold: Vec<Vec<(u8, usize, u32)>>, // guessed (phantom) items carried: (type, truck, truck generation)
     solo_done: Vec<u32>,
@@ -2114,6 +2115,7 @@ impl Brain {
             loop_joined: vec![],
             loop_id: vec![],
             loop_seqs: vec![],
+            loop_next_truck: vec![],
             last_seg: vec![],
             ph_hold: vec![],
             solo_done: vec![],
@@ -2161,6 +2163,7 @@ impl Brain {
         self.loop_joined = vec![];
         self.loop_id = vec![];
         self.loop_seqs = vec![];
+        self.loop_next_truck = vec![];
         self.last_seg = vec![-1; nb];
         self.ph_hold = vec![vec![]; nb];
         self.solo_done = vec![];
@@ -3212,6 +3215,20 @@ impl Brain {
         }
         self.loop_len = lens[0];
         self.loop_lens = lens;
+        // Next truck ahead of each loop cell (strictly ahead: a bot on a load cell looks past it).
+        let mut nt = vec![-1i8; n];
+        for seq in &seqs {
+            let l = seq.len();
+            for i in 0..l {
+                for k in 1..=l {
+                    if let Some(t) = st.here_truck(seq[(i + k) % l]) {
+                        nt[seq[i] as usize] = t as i8;
+                        break;
+                    }
+                }
+            }
+        }
+        self.loop_next_truck = nt;
         self.loop_seqs = seqs;
         self.loop_id = lid;
         self.loop_next = next;
@@ -3262,6 +3279,7 @@ impl Brain {
             if Some(p.pos[b]) == st.spawn || self.loop_id[c] != my_loop[b] { -1 } else { self.loop_idx[c] }
         }).collect();
         let mut released = 0i64;
+        let mut picked_now: Vec<(usize, usize)> = vec![];
         for b in 0..nb {
             let pb = p.pos[b];
             // 0. Spacing: leave the spawn tile one at a time; keep at least LOOP_GAP cells to the bot ahead.
@@ -3328,6 +3346,36 @@ impl Brain {
                     }
                 }
             }
+            // 2a. LOOP_NEXT: pick only what the next truck ahead on the loop still needs (minus what bots
+            // heading for that truck already carry).
+            if tune_i("LOOP_NEXT", 0) == 1 {
+                if (p.inv_list[b].len() as i32) < CAPACITY {
+                    let t = self.loop_next_truck.get(pb as usize).copied().unwrap_or(-1);
+                    if t >= 0 {
+                        let t = t as usize;
+                        if let Some(nd) = p.need[t] {
+                            let mut want = nd;
+                            for o in 0..nb {
+                                if self.loop_next_truck.get(p.pos[o] as usize).copied().unwrap_or(-1) == t as i8 {
+                                    for &ty in &p.inv_list[o] {
+                                        want[ty as usize] -= 1;
+                                    }
+                                }
+                            }
+                            for &(ob, ty) in &picked_now {
+                                if ob == t { want[ty] -= 1; }
+                            }
+                            let here = (0..NT.min(st.items_by_type.len())).filter(|&ty| want[ty] > 0)
+                                .find_map(|ty| st.items_by_type[ty].iter().find(|&&i| st.access[i].contains(&pb)).map(|&i| (i, ty)));
+                            if let Some((it, ty)) = here {
+                                picked_now.push((t, ty));
+                                acts[b] = Action::Pick(it);
+                                continue;
+                            }
+                        }
+                    }
+                }
+            } else
             // 2. Pick a passing item some truck still needs and nobody carries.
             if (p.inv_list[b].len() as i32) < CAPACITY {
                 let mut best: Option<(usize, usize, usize)> = None; // (truck urgency, item, type)

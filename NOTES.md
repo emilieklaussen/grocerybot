@@ -793,6 +793,9 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   (score 4: bots whose start cell was blocked never joined; spacing waits then spread round the loops); fixed
   by letting a bot stuck for > 3 rounds join where it is / move on despite the gap. One replay (seed 3): 69.
   Same without stock items (`LOOP_SPEC` off, user request): one replay (seed 3): 68.
+  Picking only for the next truck ahead on the loop (`LOOP_NEXT=1`, user request): one replay (seed 3): 9 —
+  only 9 picks all game. The stretch of loop before the next truck (often just the rest of one aisle) rarely
+  passes shelves of the types that truck needs, and after passing it the next truck changes.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
