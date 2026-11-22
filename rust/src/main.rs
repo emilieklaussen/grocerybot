@@ -59,7 +59,7 @@ impl Cfg {
         Cfg {
             horizon: tune_i("HORIZON", 18) as i32,
             max_exp: tune_i("EXPANSIONS", 4000) as usize,
-            stage_margin: tune_f("MARGIN", 14.0),
+            stage_margin: tune_f("MARGIN", if bot_count >= 20 { 2.0 } else { 14.0 }), // Nightmare: wait off the bay row until the truck is 2 rounds out (+31.4 with TRAFFIC)
             stage_cells: tune_i("STAGE_CELLS", 12) as usize,
             row_tax: tune_f("ROW_TAX", 0.5),
             round_budget: tune_f("ROUND_BUDGET", 0.9),
@@ -3615,8 +3615,9 @@ impl Brain {
         let horizon = self.cfg.horizon as i64;
         let need = &p.need;
         let mut remaining: Vec<TC> = need.iter().map(|n| n.unwrap_or([0; NT])).collect();
-        if tune_i("TRAFFIC", 0) == 1 && !self.flow_paths.is_empty() {
-            let (fw, cw, th) = (tune_f("TRAFFIC_F", 1.0), tune_f("TRAFFIC_C", 3.0), tune_i("TRAFFIC_H", 10) as usize);
+        // TRAFFIC (default on for 20+ bots): contraflow step costs from last round's planned paths.
+        if tune_i("TRAFFIC", if nb >= 20 { 1 } else { 0 }) == 1 && !self.flow_paths.is_empty() {
+            let (fw, cw, th) = (tune_f("TRAFFIC_F", 0.0), tune_f("TRAFFIC_C", 1.0), tune_i("TRAFFIC_H", 10) as usize);
             let paths = self.flow_paths.clone();
             self.store.as_mut().unwrap().set_traffic(&paths, th, fw, cw);
         }

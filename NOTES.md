@@ -800,6 +800,16 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   22&23: T4, 27&28: T5; ~40 cells each) with next-truck picking: one replay (seed 3): 6. A loop can only
   fetch the types stored along its own two aisles, so its trucks' orders are mostly unfillable.
   **All conveyor-loop code and its replay tab were removed on 2026-11-22 (user request).** The results above stay as a record.
+- **Research: congestion-aware traffic (2026-11-22).** Ideas from Chen, Harabor, Li & Stuckey, *Traffic Flow
+  Optimisation for Lifelong MAPF* (AAAI 2024: step costs from planned flow, penalising contraflow) and CARVS
+  (waiting points that do not block corridors). `TRAFFIC`: each round the distance table (used by assignment,
+  trip estimates and A* heuristics) is rebuilt with step costs from last round's executed paths: +F per planned
+  visit of the target cell, +C per planned move the opposite way on that edge (integer costs). Nightmare 4 seeds
+  vs 684.5: F 1 C 3 546.3; F 0.5 C 2 618.0 (visit costs round up to a full step, also on the robot's own
+  path); F 0 C 1 690.8; F 0 C 3 684.8. Waiting off the bay row until the truck is close (`MARGIN`, staging
+  instead of load cells): MARGIN 3 alone 688.8; **MARGIN 3 + contraflow C 1: 724.5**. 16 seeds vs 688.8:
+  MARGIN 5 +11.6 ± 14.3, MARGIN 3 +19.8 ± 15.6, **MARGIN 2 +31.4 ± 16.7**. ✅ Shipped for 20+ bots (Nightmare):
+  MARGIN 2 + TRAFFIC (F 0, C 1). Other stores unchanged (untested).
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
