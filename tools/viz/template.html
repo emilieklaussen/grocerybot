@@ -186,7 +186,7 @@ footer { color: var(--muted); font-size: 13px; max-width: 80ch; }
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const DATA = JSON.parse(document.getElementById("data").textContent);
-const STORES = ["easy", "medium", "hard", "expert", "nightmare", "nm_aisle", "nm_spawn", "nm_pbs", "nm_nocoll"];
+const STORES = ["easy", "medium", "hard", "expert", "nightmare", "nm_aisle", "nm_spawn", "nm_pbs", "nm_nocoll", "nm_loop"];
 const INFO = {
   easy: {
     name: "Easy", order: "3–4", away: "6–10", best: 202,
@@ -232,6 +232,11 @@ const INFO = {
     name: "Test: no collisions", order: "4–7", away: "15–25", best: 727,
     how: "NOT POSSIBLE IN REAL GAMES (the server blocks moves into occupied cells). Our simulator with collisions switched off and the planner ignoring other robots, to measure what traffic costs: seed 501 scored 890 vs 668, trucks waited ~12 rounds instead of ~22.",
     watch: "Robots walk straight through each other (several can share a cell), especially on the bay row: this is the gap between our bot and a traffic-free world.",
+  },
+  nm_loop: {
+    name: "Test: conveyor loop", order: "4–7", away: "15–25", best: 727,
+    how: "TESTED, NOT USED. All 20 robots move forever along one big one-way loop (arrows): up the leftmost aisle to the bay row, east past trucks, down the next aisle, east along the bottom row, up the next aisle and so on, then back west along the very bottom row (196 cells). A robot loads whenever it stands on a docked truck's load cell holding something that truck needs, picks a passing item that some truck still needs and no robot carries yet, and otherwise steps forward. Score on this game: 100 (8 orders) vs 673 for the current bot.",
+    watch: "Traffic is perfectly smooth (robots move 91% of the time, nobody meets head-on), but one lap is 196 cells, so a robot passes a given truck only about once every 196 rounds: items ride around the store for most of a lap before they reach the right truck while it is docked.",
   },
 };
 function truckColor(k) { return `hsl(${(k * 60 + 15) % 360} 70% 40%)`; }
@@ -324,6 +329,19 @@ function draw(f) {
       const cx = x * cell + cell / 2, cy = top + y * cell + cell / 2, s = cell * 0.18;
       ctx.beginPath();
       ctx.moveTo(cx - s, cy - d * s * 0.7); ctx.lineTo(cx + s, cy - d * s * 0.7); ctx.lineTo(cx, cy + d * s * 0.9);
+      ctx.closePath(); ctx.fill();
+    });
+  }
+  // loop arrows (conveyor test): small triangle pointing to the next cell
+  if (G.arrows) {
+    ctx.fillStyle = css("--muted");
+    G.arrows.forEach(([x, y, dx, dy]) => {
+      const cx = x * cell + cell / 2, cy = top + y * cell + cell / 2, s = cell * 0.17;
+      const px = -dy, py = dx; // perpendicular
+      ctx.beginPath();
+      ctx.moveTo(cx + dx * s * 1.1, cy + dy * s * 1.1);
+      ctx.lineTo(cx - dx * s * 0.7 + px * s, cy - dy * s * 0.7 + py * s);
+      ctx.lineTo(cx - dx * s * 0.7 - px * s, cy - dy * s * 0.7 - py * s);
       ctx.closePath(); ctx.fill();
     });
   }

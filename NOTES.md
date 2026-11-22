@@ -766,6 +766,13 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   nearest entry of another segment). Nightmare 4 seeds: AISLE_DIR 10 + CIRCULATE 598.8, + AISLE_W 3 604.0
   (vs 684.5; one-way alone 643.5). Moving idle bots add traffic. The replay tab "one-way aisles" now shows
   this version with direction arrows on the floor (seed 3: 626 vs 673).
+- ❌ **Conveyor loop (user idea, `GB_LOOP=1`)**: all bots move forever along one 196-cell one-way loop (up the
+  leftmost aisle lane, east on the bay row, down the next lane, east on the bottom row, …, down the last
+  lane, west along the very bottom row); a bot loads on a docked truck's load cell when it carries something
+  needed, picks a passing item some truck still needs and nobody carries, else steps on. Nightmare seed 3:
+  **100 (8 orders)** vs 673. Flow is smooth (bots move 91% of rounds, picks 0.8%), but a lap is 196 rounds,
+  so items ride around most of a lap before passing the right truck while it is docked. Replay tab
+  "conveyor loop" with arrows along the loop.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint

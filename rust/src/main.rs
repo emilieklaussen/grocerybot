@@ -2045,6 +2045,9 @@ struct Brain {
     plans: Vec<Vec<(usize, u8, usize)>>, // bot -> [(item, type, truck)]
     held_pref: Vec<Vec<((u8, usize), i32)>>,
     trip_obs: Vec<i32>,
+    loop_next: Vec<u16>, // LOOP: next cell on the conveyor loop (u16::MAX = not on loop)
+    loop_idx: Vec<i32>,
+    loop_len: usize,
     last_seg: Vec<i16>,
     ph_hold: Vec<Vec<(u8, usize, u32)>>, // guessed (phantom) items carried: (type, truck, truck generation)
     solo_done: Vec<u32>,
@@ -2100,6 +2103,9 @@ impl Brain {
             plans: vec![],
             held_pref: vec![],
             trip_obs: vec![],
+            loop_next: vec![],
+            loop_idx: vec![],
+            loop_len: 0,
             last_seg: vec![],
             ph_hold: vec![],
             solo_done: vec![],
@@ -2140,6 +2146,9 @@ impl Brain {
         self.plans = vec![vec![]; nb];
         self.held_pref = vec![vec![]; nb];
         self.trip_obs = vec![];
+        self.loop_next = vec![];
+        self.loop_idx = vec![];
+        self.loop_len = 0;
         self.last_seg = vec![-1; nb];
         self.ph_hold = vec![vec![]; nb];
         self.solo_done = vec![];
@@ -3126,6 +3135,126 @@ impl Brain {
         acts
     }
 
+    /// LOOP (user idea): every bot moves forever along one big one-way loop (a serpentine through all
+    /// aisle lanes: up a lane to the bay row, east, down the next lane, east along the bottom row, up ...,
+    /// then back west along the very bottom row). A bot loads whenever it stands on a docked truck's load
+    /// cell holding something that truck needs, picks a passing item that some truck still needs (and
+    /// no other bot already carries), and otherwise steps to the next loop cell.
+    fn build_loop(&mut self) {
+        let st = self.store.as_ref().unwrap();
+        let (w, h, n) = (st.w, st.h, st.n);
+        let mut lanes: Vec<i32> = (0..w).filter(|&x| (0..n).any(|c| st.aisle_of[c] >= 0 && c as i32 % w == x)).collect();
+        lanes.sort();
+        let ytop = (0..n).filter(|&c| st.load_mask[c]).map(|c| c as i32 / w).min().unwrap_or(1);
+        let (yb, yret) = (h - 3, h - 2);
+        let cell = |x: i32, y: i32| (y * w + x) as u16;
+        let mut seq: Vec<u16> = vec![];
+        let mut push = |c: u16, seq: &mut Vec<u16>| { if seq.last() != Some(&c) { seq.push(c); } };
+        if lanes.len() < 2 || lanes.len() % 2 == 1 {
+            // Odd lane count: drop the last lane so the serpentine ends going down.
+            lanes.truncate(lanes.len() & !1);
+        }
+        let x0 = lanes[0];
+        for y in (ytop..=yret).rev() { push(cell(x0, y), &mut seq); }
+        for i in 0..lanes.len() - 1 {
+            let (xa, xb) = (lanes[i], lanes[i + 1]);
+            let last = i + 1 == lanes.len() - 1;
+            if i % 2 == 0 {
+                for x in xa..=xb { push(cell(x, ytop), &mut seq); }
+                let ybot = if last { yret } else { yb };
+                for y in ytop..=ybot { push(cell(xb, y), &mut seq); }
+            } else {
+                for x in xa..=xb { push(cell(x, yb), &mut seq); }
+                for y in (ytop..=yb).rev() { push(cell(xb, y), &mut seq); }
+            }
+        }
+        let xl = *lanes.last().unwrap();
+        for x in (x0..xl).rev() { push(cell(x, yret), &mut seq); }
+        if seq.last() == Some(&cell(x0, yret)) { seq.pop(); }
+        let mut next = vec![u16::MAX; n];
+        let mut idx = vec![-1i32; n];
+        for (i, &c) in seq.iter().enumerate() {
+            if idx[c as usize] >= 0 || !st.walk[c as usize] {
+                log(&format!("loop: bad cell {} at {}", c, i));
+            }
+            idx[c as usize] = i as i32;
+            next[c as usize] = seq[(i + 1) % seq.len()];
+        }
+        self.loop_len = seq.len();
+        self.loop_next = next;
+        self.loop_idx = idx;
+        log(&format!("loop: {} cells, lanes {:?}", seq.len(), lanes));
+    }
+
+    fn loop_step(&mut self, p: &Parsed) -> Vec<Action> {
+        if self.loop_next.is_empty() {
+            self.build_loop();
+        }
+        let nb = p.pos.len();
+        let ntr = p.need.len();
+        let st = self.store.as_ref().unwrap();
+        // Demand still uncovered: each truck's need minus items already carried (any bot).
+        let mut uncovered: Vec<TC> = (0..ntr).map(|t| p.need[t].unwrap_or([0; NT])).collect();
+        let mut carried = [0i16; NT];
+        for b in 0..nb {
+            for &ty in &p.inv_list[b] {
+                carried[ty as usize] += 1;
+            }
+        }
+        for ty in 0..NT {
+            let mut c = carried[ty];
+            for t in 0..ntr {
+                let take = c.min(uncovered[t][ty].max(0));
+                uncovered[t][ty] -= take;
+                c -= take;
+            }
+        }
+        let mut acts = vec![Action::Wait; nb];
+        for b in 0..nb {
+            let pb = p.pos[b];
+            // 1. Load at a docked truck that needs something we carry.
+            if let Some(here) = st.here_truck(pb) {
+                if p.tstate[here] == "docked" {
+                    if let Some(nd) = p.need[here] {
+                        if p.inv_list[b].iter().any(|&ty| nd[ty as usize] > 0) {
+                            acts[b] = Action::Load;
+                            continue;
+                        }
+                    }
+                }
+            }
+            // 2. Pick a passing item some truck still needs and nobody carries.
+            if (p.inv_list[b].len() as i32) < CAPACITY {
+                let mut best: Option<(usize, usize, usize)> = None; // (truck urgency, item, type)
+                for ty in 0..NT.min(st.items_by_type.len()) {
+                    let Some(t) = (0..ntr).filter(|&t| uncovered[t][ty] > 0).min_by(|&a, &c| p.ready[a].partial_cmp(&p.ready[c]).unwrap()) else { continue };
+                    if let Some(&it) = st.items_by_type[ty].iter().find(|&&i| st.access[i].contains(&pb)) {
+                        let u = p.ready[t] as usize;
+                        if best.map(|x| u < x.0).unwrap_or(true) {
+                            best = Some((u, it, ty));
+                        }
+                    }
+                }
+                if let Some((_, it, ty)) = best {
+                    if let Some(t) = (0..ntr).filter(|&t| uncovered[t][ty] > 0).min_by(|&a, &c| p.ready[a].partial_cmp(&p.ready[c]).unwrap()) {
+                        uncovered[t][ty] -= 1;
+                    }
+                    acts[b] = Action::Pick(it);
+                    continue;
+                }
+            }
+            // 3. Step forward on the loop (off-loop bots head for the nearest loop cell).
+            let nx = self.loop_next.get(pb as usize).copied().unwrap_or(u16::MAX);
+            if nx != u16::MAX {
+                acts[b] = self.move_to(pb, nx);
+            } else {
+                let tgt = st.nbrs[pb as usize].iter().copied().find(|&c| self.loop_idx[c as usize] >= 0);
+                if let Some(c) = tgt { acts[b] = self.move_to(pb, c); }
+            }
+        }
+        acts
+    }
+
     fn jbeam_step(&mut self, p: &Parsed, t0: Instant) -> Vec<Action> {
         if self.solo.is_none() {
             self.solo = Some(Solo::new(self.store.as_ref().unwrap(), &self.item_type));
@@ -3276,6 +3405,8 @@ impl Brain {
             self.solo_step(&p)
         } else if tune_i("TEAMS", 0) > 0 && nb >= tune_i("TEAMS", 0) as usize {
             self.teams(&p, t0)
+        } else if tune_i("LOOP", 0) == 1 && nb >= 10 {
+            self.loop_step(&p)
         } else if nb <= tune_i("DBEAM", 0) as usize {
             self.dbeam_step(&p, t0)
         } else if nb <= tune_i("JBEAM", 0) as usize {

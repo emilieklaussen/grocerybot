@@ -10,6 +10,7 @@ VARIANTS = {
     "nm_spawn": {"GB_RETIRE": "1", "GB_ACTIVE": "14"},
     "nm_pbs": {"GB_PBS": "1", "GB_PBS_NODES": "2000", "GB_PBS_W": "8"},
     "nm_nocoll": {"GB_NORES": "1", "SIM_NOCOLL": "1"},
+    "nm_loop": {"GB_LOOP": "1"},
 }
 def aisle_dirs(store):
     """Same rule as the bot (AISLE_DIR): 1-wide aisles alternate down/up, wider ones down-left / up-right."""
@@ -32,6 +33,32 @@ def aisle_dirs(store):
         else:
             col[a] = 1; col[b2] = -1
     return [[x, y, d] for x, d in col.items() for y in rows if walk(x, y)]
+def loop_arrows(store):
+    """The bot's LOOP serpentine: up lane 0 to the bay row, east, down the next lane, east on the
+    bottom row, up ..., down the last lane, west along the very bottom row. Returns [x, y, dx, dy]."""
+    lay = load_layout(store); g = lay["grid"]; W, H = g["width"], g["height"]
+    walls = {tuple(w) for w in g["walls"]}; shelves = {tuple(i["position"]) for i in lay["items"]}
+    walk = lambda x, y: (x, y) not in walls and (x, y) not in shelves
+    rows = sorted({y for _, y in shelves})
+    lanes = sorted({x for x in range(W) for y in rows if walk(x, y)})
+    lanes = lanes[: len(lanes) & ~1]
+    ytop = min(c[1] for t in lay["trucks"] for c in t["load_cells"]); yb, yret = H - 3, H - 2
+    seq = []
+    def push(c):
+        if not seq or seq[-1] != c: seq.append(c)
+    x0 = lanes[0]
+    for y in range(yret, ytop - 1, -1): push((x0, y))
+    for i in range(len(lanes) - 1):
+        xa, xb = lanes[i], lanes[i + 1]; last = i + 1 == len(lanes) - 1
+        if i % 2 == 0:
+            for x in range(xa, xb + 1): push((x, ytop))
+            for y in range(ytop, (yret if last else yb) + 1): push((xb, y))
+        else:
+            for x in range(xa, xb + 1): push((x, yb))
+            for y in range(yb, ytop - 1, -1): push((xb, y))
+    for x in range(lanes[-1] - 1, x0 - 1, -1): push((x, yret))
+    if seq[-1] == (x0, yret): seq.pop()
+    return [[x, y, seq[(i + 1) % len(seq)][0] - x, seq[(i + 1) % len(seq)][1] - y] for i, (x, y) in enumerate(seq)]
 out = json.load(open(D + "replays.json"))
 for key, env in VARIANTS.items():
     if len(sys.argv) > 1 and key not in sys.argv[1:]:
@@ -42,6 +69,8 @@ for key, env in VARIANTS.items():
         out[key] = record("nightmare", 3, BOT, env)
     finally:
         os.environ.clear(); os.environ.update(saved)
+    if "GB_LOOP" in env:
+        out[key]["arrows"] = loop_arrows("nightmare")
     if "GB_AISLE_DIR" in env:
         out[key]["dirs"] = aisle_dirs("nightmare")
     print(key, out[key]["score"], file=sys.stderr)
