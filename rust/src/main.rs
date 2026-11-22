@@ -158,6 +158,7 @@ struct Store {
     vdir: Vec<i8>,      // AISLE_DIR: allowed vertical direction in aisle cells (+1 down, -1 up, 0 free)
     circ: Vec<(u16, u16)>, // CIRCULATE: one-way aisle segments away from the bay row: (entry, exit)
     traffic: Vec<u16>,     // TRAFFIC: extra cost of a step out of cell c in direction d (index c*4+d)
+    visits: Vec<f32>,      // planned visits per cell (last round's paths), for the A*-only spread cost
     seg_of: Vec<i16>,      // segment index of a cell, -1 if none
     dir_pen: u16,
     n_aisles: usize,
@@ -256,7 +257,7 @@ impl Store {
             w, h, n, walk, nbrs, item_ids, item_ix, access, items_by_type, type_ix, truck_ix, truck_ids, load_cells,
             load_mask, spawn,
             parking: vec![], parking_mask: vec![], load_row: vec![], central_park: vec![], central_mask: vec![],
-            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![], aisle_of: vec![], n_aisles: 0, vdir: vec![], dir_pen: 0, circ: vec![], seg_of: vec![], traffic: vec![],
+            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![], aisle_of: vec![], n_aisles: 0, vdir: vec![], dir_pen: 0, circ: vec![], seg_of: vec![], traffic: vec![], visits: vec![],
         };
         // Aisles: runs of walkable cells in rows that hold shelves, numbered by column (same columns in
         // every shelf row); cross rows and the bay row belong to no aisle.
@@ -565,6 +566,7 @@ impl Store {
                 }
             }
         }
+        self.visits = visits.iter().map(|&v| v as f32).collect();
         let mut tr = vec![0u16; n * 4];
         for a in 0..n {
             for &b in &self.nbrs[a] {
@@ -815,6 +817,7 @@ static NORES: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("NO
 static NORES_ROW: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("NORES_ROW", 0) == 1); // test only
 static ONEWAY: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("ONEWAY", 0.0));
 static ONE_TRUCK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("ONE_TRUCK", 0) == 1);
+static TRAFFIC_AF: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("TRAFFIC_AF", 0.0));
 static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
 
 impl<'a> Regret<'a> {
@@ -2393,6 +2396,10 @@ impl Brain {
                 }
                 // Waiting now costs a little more than waiting later.
                 let mut cost = if nc == c { 1.0 + 0.02 * (horizon - t) as f64 } else { st.step_w(c, nc) as f64 };
+                if nc != c && !st.visits.is_empty() {
+                    // TRAFFIC_AF: spread paths away from cells others plan to use (Han & Yu 2022).
+                    cost += *TRAFFIC_AF * st.visits[nc as usize] as f64;
+                }
                 if st.load_row[nc as usize] && !goal_mask[nc as usize] {
                     cost += self.cfg.row_tax; // keep through-traffic off the bay row
                     // ONEWAY: the bay row is eastbound; a westward step costs extra (except onto a goal).
