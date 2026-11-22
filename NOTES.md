@@ -773,6 +773,11 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   **100 (8 orders)** vs 673. Flow is smooth (bots move 91% of rounds, picks 0.8%), but a lap is 196 rounds,
   so items ride around most of a lap before passing the right truck while it is docked. Replay tab
   "conveyor loop" with arrows along the loop.
+- ❌ Conveyor loop with spacing and stock (user idea): bots leave spawn one every 10 rounds (`LOOP_RELEASE`),
+  keep ≥ `LOOP_GAP` cells to the bot ahead, and fill free slots with the least-carried passing type up to
+  `LOOP_SPEC` copies. Nightmare 4 seeds: gap 6 only 96.8; gap 6 + stock 3 45.5; gap 8 + stock 2 78.5. Stock
+  can only leave a bot by being loaded into a truck that wants it, so full bots cannot take the items that
+  are needed. Replay tab shows gap 8 + stock 3 (seed 3: 49).
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint

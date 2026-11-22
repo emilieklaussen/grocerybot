@@ -235,8 +235,8 @@ const INFO = {
   },
   nm_loop: {
     name: "Test: conveyor loop", order: "4–7", away: "15–25", best: 727,
-    how: "TESTED, NOT USED. All 20 robots move forever along one big one-way loop (arrows): up the leftmost aisle to the bay row, east past trucks, down the next aisle, east along the bottom row, up the next aisle and so on, then back west along the very bottom row (196 cells). A robot loads whenever it stands on a docked truck's load cell holding something that truck needs, picks a passing item that some truck still needs and no robot carries yet, and otherwise steps forward. Score on this game: 100 (8 orders) vs 673 for the current bot.",
-    watch: "Traffic is perfectly smooth (robots move 91% of the time, nobody meets head-on), but one lap is 196 cells, so a robot passes a given truck only about once every 196 rounds: items ride around the store for most of a lap before they reach the right truck while it is docked.",
+    how: "TESTED, NOT USED. All 20 robots move forever along one big one-way loop (arrows, 196 cells): up the leftmost aisle to the bay row, east past trucks, down the next aisle, east along the bottom row, up the next aisle and so on, then back west along the very bottom row. Robots leave the start tile one every 10 rounds and keep at least 8 cells to the robot ahead. A robot unloads whenever it stands on a docked truck's load cell holding something that truck needs, picks a passing item a truck still needs, and otherwise fills free slots with 'stock' (the type the fleet carries fewest of, up to 3 copies) so it always holds something. 4-game averages vs 684.5 for the current bot: no spacing 100, spacing only 97, spacing + stock 46–79.",
+    watch: "Spacing keeps the line evenly spread and traffic is perfectly smooth, but a lap is 196 cells, so a robot passes a given truck only about once every 196 rounds. Stock makes it worse: stock items can only leave a robot by being loaded into a truck that wants them, so full robots cannot pick up the items trucks actually need as they pass them.",
   },
 };
 function truckColor(k) { return `hsl(${(k * 60 + 15) % 360} 70% 40%)`; }

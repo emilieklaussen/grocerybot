@@ -3210,8 +3210,40 @@ impl Brain {
             }
         }
         let mut acts = vec![Action::Wait; nb];
+        let gap_min = tune_i("LOOP_GAP", 0) as i32;
+        let release = tune_i("LOOP_RELEASE", 0) as i64;
+        let spec_copies = tune_i("LOOP_SPEC", 0) as i16;
+        let ll = self.loop_len as i32;
+        // Loop positions of bots that have left the spawn tile.
+        let on_loop: Vec<i32> = (0..nb).map(|b| if Some(p.pos[b]) == st.spawn { -1 } else { self.loop_idx[p.pos[b] as usize] }).collect();
+        let mut released = 0i64;
         for b in 0..nb {
             let pb = p.pos[b];
+            // 0. Spacing: leave the spawn tile one at a time; keep at least LOOP_GAP cells to the bot ahead.
+            if Some(pb) == st.spawn && release > 0 {
+                let out = (0..nb).filter(|&o| on_loop[o] >= 0).count() as i64;
+                if p.round < (out + released) * release || released > 0 {
+                    continue;
+                }
+                released += 1;
+            }
+            if gap_min > 0 && on_loop[b] >= 0 {
+                let me = on_loop[b];
+                let ahead = (0..nb).filter(|&o| o != b && on_loop[o] >= 0).map(|o| (on_loop[o] - me).rem_euclid(ll)).filter(|&g| g > 0).min();
+                if let Some(g) = ahead {
+                    if g < gap_min {
+                        // Still allowed to load/pick in place below; only forward moves are held back.
+                        let hold_back = true;
+                        let _ = hold_back;
+                        if let Some(here) = st.here_truck(pb) {
+                            if p.tstate[here] == "docked" && p.need[here].map(|nd| p.inv_list[b].iter().any(|&ty| nd[ty as usize] > 0)).unwrap_or(false) {
+                                acts[b] = Action::Load;
+                            }
+                        }
+                        continue;
+                    }
+                }
+            }
             // 1. Load at a docked truck that needs something we carry.
             if let Some(here) = st.here_truck(pb) {
                 if p.tstate[here] == "docked" {
@@ -3241,6 +3273,23 @@ impl Brain {
                     }
                     acts[b] = Action::Pick(it);
                     continue;
+                }
+                // 2b. LOOP_SPEC: always carry something: stock the least-carried passing type.
+                if spec_copies > 0 {
+                    let mut pick: Option<(i16, usize, usize)> = None;
+                    for ty in 0..NT.min(st.items_by_type.len()) {
+                        if carried[ty] >= spec_copies { continue; }
+                        if let Some(&it) = st.items_by_type[ty].iter().find(|&&i| st.access[i].contains(&pb)) {
+                            if pick.map(|x| carried[ty] < x.0).unwrap_or(true) {
+                                pick = Some((carried[ty], it, ty));
+                            }
+                        }
+                    }
+                    if let Some((_, it, ty)) = pick {
+                        carried[ty] += 1;
+                        acts[b] = Action::Pick(it);
+                        continue;
+                    }
                 }
             }
             // 3. Step forward on the loop (off-loop bots head for the nearest loop cell).

@@ -10,7 +10,7 @@ VARIANTS = {
     "nm_spawn": {"GB_RETIRE": "1", "GB_ACTIVE": "14"},
     "nm_pbs": {"GB_PBS": "1", "GB_PBS_NODES": "2000", "GB_PBS_W": "8"},
     "nm_nocoll": {"GB_NORES": "1", "SIM_NOCOLL": "1"},
-    "nm_loop": {"GB_LOOP": "1"},
+    "nm_loop": {"GB_LOOP": "1", "GB_LOOP_RELEASE": "10", "GB_LOOP_GAP": "8", "GB_LOOP_SPEC": "3"},
 }
 def aisle_dirs(store):
     """Same rule as the bot (AISLE_DIR): 1-wide aisles alternate down/up, wider ones down-left / up-right."""
