@@ -739,6 +739,15 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   146 behind a lower id in 10000 bot-rounds — negligible.
 - ❌ Nightmare (4 seeds vs 684.5): A* horizon 6 / 10 551 / 602 (the path search needs the long window);
   `CARRY_PRIO` 2 / 5 (carriers planned before empty bots) 685.5 / 696.8.
+- ❌ **Joint planner: windowed priority-based search** (`GB_PBS=1`; Ma et al. AAAI 2019, windowed as in RHCR,
+  Li et al. AAAI 2021): movers plan alone, the earliest collision within PBS_W rounds (ID-order following
+  rules) branches into "a before b" / "b before a", the lower agent and everyone below it re-plan around all
+  higher agents (A* with reservations), depth-first; branches where the lower agent still collides are
+  pruned; used when its cost beats the prioritized plan. Seed 501 debugging: first version solved 76 / 500
+  rounds (node limit), after making goal holds consistent with the window 291 / 500, after pruning
+  infeasible branches 492 / 500 (≤ 0.25 s per round). Nightmare 4 seeds vs 684.5: window 8 612.2, 14 665.5,
+  18 680.5. Collision-free plans over a short window are myopic; with the full window it matches the
+  existing prioritized planning with random restarts. No gain.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
