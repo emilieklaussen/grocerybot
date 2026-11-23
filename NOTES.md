@@ -1364,3 +1364,7 @@ the bigger stores have the most room.
   follow its plan loses its bookings. 2 seeds: 715.5 / 703.0 vs 713.5.
 - ❌ `ROWBOOK` (16 seeds vs 718.5): 1 −6.2 ± 16.1, 2 −8.5 ± 12.5. As the pre-build analysis suggested, the row
   is not where the last carrier loses its time.
+
+### Standing rule (user, 2026-11-23)
+- **Always ask the user for permission before playing any ranked game.** This replaces the earlier
+  "play as many ranked games as you want". No scheduled or automatic ranked batches.
