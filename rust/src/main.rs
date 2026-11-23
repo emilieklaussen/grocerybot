@@ -2630,7 +2630,7 @@ impl Brain {
                     if !res.can_arrive(me, nc, nt as usize) {
                         continue;
                     }
-                    if unplanned[nc as usize] && !*NORES {
+                    if unplanned[nc as usize] && !*NORES && !(!res.row1.is_empty() && res.row1[nc as usize]) {
                         if nt == 1 {
                             continue;
                         }

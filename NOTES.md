@@ -1378,3 +1378,5 @@ the bigger stores have the most room.
 - `ACTIVE` (bots >= n get no tasks), 16 seeds vs 718.5: 18 +1.1 ± 14.4, 16 −17.6 ± 10.7. The last two bots add
   nothing: with collisions the floor (row + aisles) is at capacity, so the lever is fewer moves / row visits
   per item, not more bot time. Testing `LOAD_W` (objective cost per separate delivery) 3 / 8 on Nightmare.
+- `LOAD_W` on Nightmare (16 seeds vs 718.5): 3 +10.9 ± 11.5, 8 −0.9 ± 13.0 (noise).
+- Zone test mode: planned cells in a no-collision zone no longer block as "unplanned"; re-running zones.
