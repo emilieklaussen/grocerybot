@@ -4112,7 +4112,7 @@ impl Brain {
             }
             // JIT: a not-docked truck's unit is released to the planner only once the fastest bot would
             // arrive no more than JIT rounds before the truck docks (bots stay free for docked trucks).
-            let jit = *JIT;
+            let jit = if tune_i("JIT_REG", 1) == 1 { *JIT } else { -1.0 };
             let jit_f = *JIT_F;
             let mut release = vec![[true; NT]; ntr_all];
             if jit >= 0.0 {
@@ -4436,9 +4436,14 @@ impl Brain {
                                     if mv < INF {
                                         let cnt = (grp.len() + base.len()) as f64;
                                         let late = (mv + grp.len() as f64 - p.ready[tr]).max(0.0);
+                                        let early = p.ready[tr] - *JIT_F * (mv + grp.len() as f64);
+                                        if *JIT >= 0.0 && early > *JIT {
+                                            // JIT: too early to start this tour; leave it for a later round.
+                                        } else {
                                         let score = late_w * late + (mv + grp.len() as f64) / cnt;
                                         if best.as_ref().map(|x| score < x.0).unwrap_or(true) {
                                             best = Some((score, b, grp, base.clone()));
+                                        }
                                         }
                                     }
                                 }

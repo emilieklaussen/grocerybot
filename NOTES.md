@@ -1271,3 +1271,6 @@ the bigger stores have the most room.
   rounds before the truck docks. 12 seeds: off 921.9, JIT 2 964.8, 4 964.4, 6 976.8, 4 + LATE_W 0.3 977.9.
   **First break of the ~920 plateau (+45 to +56).**
 - Rust port: `GB_JIT` (release slack, off = -1) and `GB_JIT_F` (scale on the fastest bot's fetch estimate).
+- ❌ Rust `JIT` in the regret planner (16 seeds vs 736.9): JIT 4 −9.1 ± 19.2, JIT 8 + JIT_F 1.3 −11.6 ± 13.4,
+  JIT 0 −18.8 ± 10.2. The multi-truck regret routes lose more from hidden units than they gain.
+- Testing `TOURS=1 JIT=4 JIT_REG=0` (JIT gate inside the one-truck-per-trip assigner, as in the prototype).
