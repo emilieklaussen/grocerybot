@@ -837,6 +837,7 @@ struct Regret<'a> {
     ph_max: f64,        // phantom units are only inserted below this cost
     aisle_home: Vec<i16>, // each bot's home aisle (-1 = none)
     aisle_w: f64,         // AISLE_W: extra cost for a pick outside the bot's home aisle
+    qarr: Vec<(usize, usize, f64)>, // Q_W: other bots' planned (bot, truck, arrival) from last round's routes
 }
 
 static UNASSIGNED: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("UNASSIGNED", 400.0));
@@ -859,6 +860,9 @@ static TOUR_FULL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i
 static HOLD_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("HOLD_W", 0.0));
 static EMPTY_ROW: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("EMPTY_ROW", 0.0));
 thread_local! { static ASTAR_EMPTY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+static Q_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("Q_W", 0.0));
+static QR_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("QR_W", 0.0));
+static Q_WIN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("Q_WIN", 2.0));
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -920,6 +924,23 @@ impl<'a> Regret<'a> {
                     load -= aboard[tr];
                     aboard[tr] = 0;
                     arr[tr] = t;
+                    if *Q_W > 0.0 || *QR_W > 0.0 {
+                        // Q_W: deliveries planned for the same truck at about the same time queue on the
+                        // bay row; QR_W: any truck (the one-lane row is shared).
+                        let mut q = 0.0;
+                        for &(ob, otr, ot) in &self.qarr {
+                            if ob == bid {
+                                continue;
+                            }
+                            let dt = (ot - t).abs();
+                            if otr == tr && dt <= *Q_WIN {
+                                q += *Q_W;
+                            } else if dt <= 1.0 {
+                                q += *QR_W;
+                            }
+                        }
+                        total += q / *ARRIVAL_W;
+                    }
                     if *HOLD_W > 0.0 {
                         // HOLD_W: rounds a picked item rides before it is loaded cost bot capacity.
                         total += *HOLD_W / *ARRIVAL_W * (pcnt[tr] * t - psum[tr]);
@@ -2120,6 +2141,7 @@ impl<'a> RollModel<'a> {
             ph_max: 0.0,
             aisle_home: vec![],
             aisle_w: 0.0,
+            qarr: vec![],
         };
         for b in 0..nb {
             let s0 = ra.initial(b);
@@ -4026,6 +4048,36 @@ impl Brain {
                 }
             }
         }
+        // Q_W / QR_W: last round's routes give every bot's planned truck arrivals (route model).
+        let qarr: Vec<(usize, usize, f64)> = if *Q_W > 0.0 || *QR_W > 0.0 {
+            let mut v = vec![];
+            for b in 0..nb.min(self.routes.len()) {
+                let (mut t, mut cur) = (0.0, p.pos[b]);
+                for s in &self.routes[b] {
+                    match *s {
+                        Stop::P { cell, .. } => {
+                            t += st.d(cur, cell) + 1.0;
+                            cur = cell;
+                        }
+                        Stop::L { tr } => {
+                            let tr = tr as usize;
+                            if tr >= ntr {
+                                break;
+                            }
+                            let (dd, lc) = st.d_load(cur, tr);
+                            t = f64::max(t + dd, p.ready[tr]) + 1.0;
+                            if let Some(lc) = lc {
+                                cur = lc;
+                            }
+                            v.push((b, tr, t));
+                        }
+                    }
+                }
+            }
+            v
+        } else {
+            vec![]
+        };
         let new_routes = {
             let mut ra = Regret {
                 st,
@@ -4056,6 +4108,7 @@ impl Brain {
                 // AISLE: bot i's home aisle = i x aisles / bots (spread evenly; user idea).
                 aisle_home: (0..nb).map(|b| if st.n_aisles > 0 { (b * st.n_aisles / nb) as i16 } else { -1 }).collect(),
                 aisle_w: tune_f("AISLE_W", 0.0),
+                qarr: qarr.clone(),
             };
             let mut left: Vec<TC> = remaining.iter().map(|c| {
                 let mut x = *c;

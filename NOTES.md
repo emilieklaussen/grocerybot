@@ -1310,3 +1310,11 @@ the bigger stores have the most room.
   6.4 extra (westbound row), west 4.2, same column 2.6. Large excesses are dodges: carriers back 4-5 cells
   down an aisle and come back up while waiting for their truck or making room on the row.
 - ID-order following on the row: ~40 lost bot-rounds per game. Start-up is close to the ideal (~25 points).
+- ❌ `MARGIN` 0 (16 seeds) −12.3 ± 14.3; + ROW_DIR_PEN 6 −10.1 ± 13.3.
+- Prototype `batch.py` (no collisions; trips of nearby picks for any trucks, swept along the row): 966 vs
+  977.5 for tours_jit (4 seeds); LATE_W 0.1 950, 1 855, JIT 8 968, JIT off 982, one truck per trip 960, K 10 966,
+  MARGIN 0 968. All planners without collisions plateau at ~975-980 (~93 orders) - close to the top players'
+  ~100 orders WITH collisions. The gap is how collisions hit the plan: the tours planner loses 27% under the
+  Rust movement layer (978 -> 714), the regret planner ~16% (~880 -> 737).
+- Testing `Q_W` / `QR_W`: route cost for deliveries planned at the same truck (and the row) at about the
+  same time as other bots' last-round plans (spread arrivals to cut bay-row queues).
