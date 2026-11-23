@@ -907,6 +907,9 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   eastbound −14.9, westbound with PEN 6 −0.8. Westbound + `ROW_TAX` 0 +8.4 (8 seeds), **16 seeds +16.6 ± 15.2**
   (720.2 -> 736.9); + TRAFFIC 0 −31.2; + MARGIN 4 −2.4; + TOURS −24.4. Bay row westbound + cross row
   eastbound loop (`CROSS_DIR` 1; only +0.3 round-trip distance on paper): −84.4, with ROW_TAX 0 −87.8.
+  Fresh seeds 601-616 (same-build baseline 706.7): **+16.8 ± 11.1** (723.4). ✅ **Shipped for 20+ bots**:
+  `ROW_DIR` −1, `ROW_TAX` 0 (other stores unchanged). Extra one-way upper aisles would add 2.7 more
+  round-trip distance on paper (38.1 vs 35.5); not tried.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
