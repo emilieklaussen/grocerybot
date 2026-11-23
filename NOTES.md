@@ -1302,3 +1302,11 @@ the bigger stores have the most room.
 - Bot time (seed 503): move loaded 48%, move empty 26%, still empty 15%, still loaded 5%, picks 4%, loads 2.5%.
   ~22.6 moves per delivered item, the same as fetching every item alone from its truck and back (2 x 11.2):
   multi-item trips gain nothing because the picks sit in far-apart clusters.
+- ❌ `TOURS=1` + JIT, 16 seeds vs 736.9: JIT 4 −23.3 ± 15.4, JIT 2 −19.6 ± 20.5.
+- Moves per delivered item (seed 503): prototype without collisions 13.5 (JIT 14.1); Rust without collisions
+  15.7; Rust with collisions 22.6. Collisions add ~7 moves per item.
+- Leg analysis (`tools/proto/legs.py`, seed 503): loaded -> load legs take 15.2 moves for a 10.6 BFS distance
+  (excess 4.6; with the bay row free 1.6); empty -> pick excess 3.6 in both. Delivery legs going east cost
+  6.4 extra (westbound row), west 4.2, same column 2.6. Large excesses are dodges: carriers back 4-5 cells
+  down an aisle and come back up while waiting for their truck or making room on the row.
+- ID-order following on the row: ~40 lost bot-rounds per game. Start-up is close to the ideal (~25 points).
