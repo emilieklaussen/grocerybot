@@ -1344,3 +1344,11 @@ the bigger stores have the most room.
 - Throughput math: 1059 needs ~100 orders, i.e. ~1.14 items/round within each order's ~29-round window;
   without collisions our bots still idle 18-25%, so per-order latency (far item types), not raw bot time,
   is the limit. Re-testing stock (`SPEC`) without collisions to see its real upside.
+- ❌ Stock without collisions (8 seeds vs 992.8): SPEC 1 copies 1 −21.4, copies 2 −17.2, SPEC 2 copies 2 −13.0.
+- **Day summary (2026-11-23):** no change beat the shipped bot by more than noise. Key facts for the next
+  attempt: (1) our regret planner without collisions and traffic rules scores 993 on 8 seeds, so planning is
+  not the gap; (2) collisions cost ~275 points, mostly as detours and dodges of carriers on the way to the
+  trucks (delivery legs +4.6 moves over BFS; +1.6 with the bay row free); (3) local rules (row tax, empty-row
+  penalty, split rows, admission caps, margins, queue costs) all fail; the next real step is probably a
+  different multi-agent path solver for the bay area (e.g. explicit row scheduling / reservations of the
+  one-lane row as a timed resource), not more tuning.
