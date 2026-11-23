@@ -572,7 +572,10 @@ impl Store {
         if self.row_dir != 0 && !self.load_row.is_empty() && self.load_row[a as usize] && self.load_row[b as usize] {
             let dx = b as i32 - a as i32;
             let x = (a as i32 % self.w).min(b as i32 % self.w);
-            if dx != self.row_dir && x >= *ROW_X0 && x < *ROW_X1 {
+            // ROW_SPLIT=xm (with ROW_DIR=s): cells west of xm flow s, cells from xm on flow -s
+            // (s=+1: both halves flow inward to xm; s=-1: outward to the ends).
+            let want = if *ROW_SPLIT > 0 { if x < *ROW_SPLIT { self.row_dir } else { -self.row_dir } } else { self.row_dir };
+            if dx != want && x >= *ROW_X0 && x < *ROW_X1 {
                 wgt += *ROW_DIR_PEN;
             }
         }
@@ -864,6 +867,7 @@ static Q_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("Q_W",
 static QR_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("QR_W", 0.0));
 static Q_WIN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("Q_WIN", 2.0));
 static BACK_PEN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("BACK_PEN", 1.5));
+static ROW_SPLIT: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_SPLIT", 0) as i32);
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);

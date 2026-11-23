@@ -1335,3 +1335,7 @@ the bigger stores have the most room.
 - `BACK_PEN` (16 seeds vs fresh 718.5): 4 +14.8 ± 14.1, 8 +9.0 ± 9.5.
 - Upper block (bay row + upper aisles) holds 12.4 of 20 bots on average (p90 15). Added `UPPER_CAP`
   (admission control from the cross row; carriers first).
+- ❌ Combination BACK_PEN 4 + Q_W 0.3 + JIT 4 + MARGIN 0, 32 seeds vs 719.0: −4.0 ± 10.7 (the single
+  "positives" were noise).
+- ❌ `UPPER_CAP` (16 seeds vs 718.5): 11 −176.8, 14 −55.9. Bots held on the cross row block it.
+- Testing `ROW_SPLIT` (bay row halves in opposite directions: inward to / outward from x = 14 or 16).
