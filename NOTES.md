@@ -1380,3 +1380,7 @@ the bigger stores have the most room.
   per item, not more bot time. Testing `LOAD_W` (objective cost per separate delivery) 3 / 8 on Nightmare.
 - `LOAD_W` on Nightmare (16 seeds vs 718.5): 3 +10.9 ± 11.5, 8 −0.9 ± 13.0 (noise).
 - Zone test mode: planned cells in a no-collision zone no longer block as "unplanned"; re-running zones.
+- **Zones re-run with the fixed test mode (8 seeds vs 716.4):** bay row free **+118.5 ± 25.6**; aisles
+  +36.5 ± 14.1; cross + bottom rows +54.2 ± 26.9; row + aisles +133.5 ± 17.4. The earlier +57 for the row
+  was understated (planned cells in the free zone still blocked as "unplanned"). The bay row is the main
+  bottleneck after all.
