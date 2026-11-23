@@ -571,7 +571,8 @@ impl Store {
         // ROW_DIR: one-way bay row (+1 eastbound, -1 westbound); a step against it costs ROW_DIR_PEN.
         if self.row_dir != 0 && !self.load_row.is_empty() && self.load_row[a as usize] && self.load_row[b as usize] {
             let dx = b as i32 - a as i32;
-            if dx != self.row_dir {
+            let x = (a as i32 % self.w).min(b as i32 % self.w);
+            if dx != self.row_dir && x >= *ROW_X0 && x < *ROW_X1 {
                 wgt += *ROW_DIR_PEN;
             }
         }
@@ -852,6 +853,8 @@ static ONEWAY: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("ON
 static ONE_TRUCK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("ONE_TRUCK", 0) == 1);
 static TRAFFIC_AF: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("TRAFFIC_AF", 0.0));
 static CROSS_DIR: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("CROSS_DIR", 0) as i32);
+static ROW_X0: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_X0", 0) as i32);
+static ROW_X1: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_X1", 9999) as i32);
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
 static UNPL_C: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("UNPL_C", 1.6));
 static EFF_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("EFF_W", 0.0));
