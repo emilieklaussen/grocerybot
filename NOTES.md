@@ -1292,3 +1292,7 @@ the bigger stores have the most room.
   lateral highway; dock -> done drops 18.6 -> 14.2. Each real row visit delivers only ~1.3 items.
 - ❌ Full tours only (`TOUR_FULL`, prototype `P_FULL`): prototype without collisions 897.2 vs 981.5 (12 seeds).
 - ❌ Rust TOURS + TOUR_FULL + JIT (8 seeds vs 729.0): LATE_W 0.3 JIT 4 −73.2; LATE_W 0.1 JIT 8 −54.5.
+- ❌ `HOLD_W` (cost per round a picked item rides before loading), 8 seeds vs 729.0: 0.03 −16.8, 0.1 −10.6,
+  0.3 −12.8 (all within noise).
+- Null test: same-build and shipped binary on 501-508 vs the stored baseline: −2.9 ± 26.6 / −6.5 ± 28.4.
+  8-seed noise is ~±27; use 16+ seeds for decisions.
