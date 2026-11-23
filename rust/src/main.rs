@@ -855,6 +855,8 @@ static TRAFFIC_AF: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f
 static CROSS_DIR: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("CROSS_DIR", 0) as i32);
 static ROW_X0: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_X0", 0) as i32);
 static ROW_X1: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_X1", 9999) as i32);
+static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
+static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
 static UNPL_C: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("UNPL_C", 1.6));
 static EFF_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("EFF_W", 0.0));
@@ -4108,9 +4110,44 @@ impl Brain {
                 }
                 ra.commit(b, stops);
             }
+            // JIT: a not-docked truck's unit is released to the planner only once the fastest bot would
+            // arrive no more than JIT rounds before the truck docks (bots stay free for docked trucks).
+            let jit = *JIT;
+            let jit_f = *JIT_F;
+            let mut release = vec![[true; NT]; ntr_all];
+            if jit >= 0.0 {
+                for tr in 0..ntr.min(ntr_all) {
+                    if p.ready[tr] <= 0.0 {
+                        continue;
+                    }
+                    for ty in 0..NT {
+                        if left[tr][ty] <= 0 || ty >= st.items_by_type.len() {
+                            continue;
+                        }
+                        let mut est = INF;
+                        for &it in &st.items_by_type[ty] {
+                            for &c in &st.access[it] {
+                                let dl = st.d_load(c, tr).0;
+                                for b in 0..nb {
+                                    let v = st.d(p.pos[b], c) + 1.0 + dl;
+                                    if v < est {
+                                        est = v;
+                                    }
+                                }
+                            }
+                        }
+                        if p.ready[tr] - jit_f * est > jit {
+                            release[tr][ty] = false;
+                        }
+                    }
+                }
+            }
             let mut units = vec![];
             for tr in 0..ntr_all {
                 for ty in 0..NT {
+                    if !release[tr][ty] {
+                        continue;
+                    }
                     for _ in 0..left[tr][ty] {
                         units.push((tr as u8, ty as u8));
                     }

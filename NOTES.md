@@ -1262,3 +1262,12 @@ the bigger stores have the most room.
 - Easy: 5 games, mean 185.8, best 191 (no new best).
 - Total best 1877 (was 1846), rank #119 (was #128).
 - Nightmare is still far from the top (~1000). The plateau of tours without collisions (~920) and the fleet-size tests suggest congestion near trucks is the cap. Next idea: stays of ~5 rounds at trucks instead of ~21 (stage items near trucks before the order is revealed).
+
+### Just-in-time release (2026-11-23)
+- Replay analysis (`tools/proto/crit.py`, shipped bot, seed 3): the last item of an order is picked 4.5 rounds
+  after the order appears but loaded 32.8 rounds after the pick (truck docks ~21 rounds after reveal). Bots
+  commit to an order the moment it appears and then hold capacity while waiting for the truck.
+- Prototype `tours_jit.py` (no collisions): a tour is only assigned once its bot would arrive at most `P_JIT`
+  rounds before the truck docks. 12 seeds: off 921.9, JIT 2 964.8, 4 964.4, 6 976.8, 4 + LATE_W 0.3 977.9.
+  **First break of the ~920 plateau (+45 to +56).**
+- Rust port: `GB_JIT` (release slack, off = -1) and `GB_JIT_F` (scale on the fastest bot's fetch estimate).
