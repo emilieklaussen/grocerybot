@@ -87,3 +87,21 @@ for o in os_[:12]:
     t = o["truck"]
     tr = [DT[t][tuple(F[r]["b"][k][:2])] for r in range(pr, lr + 1, 2)]
     print("T%d rev %d dock %d pick %d load %d | dist every 2r:" % (t, o["reveal"], o["dock"], pr, lr), tr)
+# decomposition for the last unit of each order relative to dock time
+pre = post_pick = post_load = held_at_dock = 0
+ph = []
+for o in os_:
+    pr, lr, k = max(o["units"], key=lambda u: u[1])
+    if pr < o["dock"]: held_at_dock += 1
+    ph.append((max(0, pr - o["dock"]), lr - max(pr, o["dock"])))
+print("last unit held at dock: %d of %d; mean rounds after dock until pick %.1f, then until load %.1f" % (held_at_dock, len(os_), st.mean(a for a, b in ph), st.mean(b for a, b in ph)))
+oth_loads = []; oth_picks = []; dist0 = []; waits = []
+for o in os_:
+    pr, lr, k = max(o["units"], key=lambda u: u[1])
+    s = max(pr, o["dock"])
+    oth_loads.append(sum(1 for r in range(s, lr) if F[r]["b"][k][3] == "L"))
+    oth_picks.append(sum(1 for r in range(s, lr) if F[r]["b"][k][3] == "p"))
+    waits.append(sum(1 for r in range(s, lr) if F[r]["b"][k][:2] == F[r + 1]["b"][k][:2] and F[r]["b"][k][3] not in "pL"))
+    dist0.append(DT[o["truck"]][tuple(F[s]["b"][k][:2])])
+print("after dock: last carrier dist %.1f, other loads %.2f, picks %.2f, still %.1f, rounds %.1f" % (st.mean(dist0), st.mean(oth_loads), st.mean(oth_picks), st.mean(waits), st.mean(b for a, b in ph)))
+print("share with other loads first: %.0f%%" % (100 * sum(1 for x in oth_loads if x) / len(oth_loads)))

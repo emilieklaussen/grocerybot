@@ -1352,3 +1352,13 @@ the bigger stores have the most room.
   penalty, split rows, admission caps, margins, queue costs) all fail; the next real step is probably a
   different multi-agent path solver for the bay area (e.g. explicit row scheduling / reservations of the
   one-lane row as a timed resource), not more tuning.
+
+### Row-slot booking (2026-11-23 evening, user request)
+- Before building: legs to an already docked truck with the final cargo lose only 1.9 rounds over BFS
+  (1.1 with the row free). The order's last item is already held at docking in 59 of 60 orders, but its
+  carrier is 12.4 steps away and needs 17.2 rounds (row free: 9.8 / 13.2). The planner itself accepts
+  ~10 rounds after docking; collisions slow every leg 25-40% on top. So a perfect row scheduler is worth
+  at most the row-free gain (+57).
+- `ROWBOOK` 1: last round's chosen paths book their future bay-row cells for the same bot (first come first
+  served; other bots plan around them whatever their priority); 2: book all future cells. A bot that did not
+  follow its plan loses its bookings. 2 seeds: 715.5 / 703.0 vs 713.5.

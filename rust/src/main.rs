@@ -868,6 +868,7 @@ static QR_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("QR_W
 static Q_WIN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("Q_WIN", 2.0));
 static BACK_PEN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("BACK_PEN", 1.5));
 static ROW_SPLIT: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_SPLIT", 0) as i32);
+static ROWBOOK: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROWBOOK", 0) as i32);
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -2665,6 +2666,32 @@ impl Brain {
         }
         for b in 0..nb {
             res.occ[p.pos[b] as usize] = b as i32;
+        }
+        // ROWBOOK: row-slot booking. Last round's chosen paths book their future bay-row cells (1) or all
+        // their future cells (2) for the same bot, first come first served: other bots plan around them
+        // whatever their priority this round. A bot that did not follow its plan loses its bookings.
+        let rb = *ROWBOOK;
+        if rb > 0 && self.flow_paths.len() == nb {
+            let st = self.store.as_ref().unwrap();
+            for b in 0..nb {
+                let fp = &self.flow_paths[b];
+                if fp.len() < 3 || fp[1] != p.pos[b] {
+                    continue;
+                }
+                for t in 2..fp.len() {
+                    let c = fp[t];
+                    if rb == 1 && !st.load_row[c as usize] {
+                        continue;
+                    }
+                    let rel = t - 1;
+                    if rel < res.tmax {
+                        let k = rel * n + c as usize;
+                        if res.occ[k] < 0 {
+                            res.occ[k] = b as i32;
+                        }
+                    }
+                }
+            }
         }
         let mut acts = vec![Action::Wait; nb];
         for b in 0..nb {
