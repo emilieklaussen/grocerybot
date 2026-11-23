@@ -1339,3 +1339,8 @@ the bigger stores have the most room.
   "positives" were noise).
 - ❌ `UPPER_CAP` (16 seeds vs 718.5): 11 −176.8, 14 −55.9. Bots held on the cross row block it.
 - Testing `ROW_SPLIT` (bay row halves in opposite directions: inward to / outward from x = 14 or 16).
+- ❌ `ROW_SPLIT` (16 seeds vs 718.5): inward to x=14 −27.0 ± 13.7, outward from x=14 −7.6 ± 18.9, inward to
+  x=16 −45.2 ± 13.3. The single westbound row stays.
+- Throughput math: 1059 needs ~100 orders, i.e. ~1.14 items/round within each order's ~29-round window;
+  without collisions our bots still idle 18-25%, so per-order latency (far item types), not raw bot time,
+  is the limit. Re-testing stock (`SPEC`) without collisions to see its real upside.
