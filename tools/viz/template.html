@@ -210,8 +210,8 @@ const INFO = {
   },
   nightmare: {
     name: "Nightmare", order: "4–7", away: "15–25", best: 757,
-    how: "Twenty robots, six trucks, 500 rounds (Rust bot). Regret-insertion task assignment with a little large-neighbourhood search (Chen et al. 2021), space-time A* with reservations and 40 randomized priority orders per round (Bennewitz, Burgard and Thrun 2002), 2.5× planning time while the game clock allows, idle robots parked at central cells. New (research: Chen, Harabor, Li and Stuckey, Traffic Flow Optimisation for Lifelong MAPF, AAAI 2024; CARVS waiting points): every round the distance table used for assignment and paths is rebuilt so a step costs one extra round for each robot planning to come the opposite way along it, and carriers wait on staging cells off the single-lane bay row until their truck is 2 rounds away. +31 points over 16 simulator games.",
-    watch: "Watch carriers hold back on cells just below the bay row and step up only as their truck arrives, and robots on the bay row and in the aisles avoid heading straight into oncoming traffic. Traffic is still the main loss: with collisions switched off (test tab) the planner would score ~890.",
+    how: "Twenty robots, six trucks, 500 rounds (Rust bot). Regret-insertion task assignment with a little large-neighbourhood search (Chen et al. 2021), space-time A* with reservations and 40 randomized priority orders per round (Bennewitz, Burgard and Thrun 2002), idle robots parked at central cells, carriers waiting off the bay row until their truck is 2 rounds away, and a distance table rebuilt every round so a step costs extra for each robot planning to come the opposite way (Chen, Harabor, Li and Stuckey, AAAI 2024). New tonight: the single-lane bay row in front of the trucks is one-way westbound (arrows); going east along it costs 40 extra steps in both the task assignment and the path search, and the old per-step bay-row tax is gone. Trips get ~17% longer on paper, but head-on jams on the bay row disappear: +16.7 points over 32 simulator games.",
+    watch: "Follow the arrows on the top row: robots only drive west along it. To reach a truck east of them they go down an aisle, along the cross row and back up, so robots no longer stand nose to nose on the bay row.",
   },
   nm_aisle: {
     name: "Test: one-way aisles", order: "4–7", away: "15–25", best: 757,
@@ -323,7 +323,12 @@ function draw(f) {
     G.dirs.forEach(([x, y, d]) => {
       const cx = x * cell + cell / 2, cy = top + y * cell + cell / 2, s = cell * 0.18;
       ctx.beginPath();
-      ctx.moveTo(cx - s, cy - d * s * 0.7); ctx.lineTo(cx + s, cy - d * s * 0.7); ctx.lineTo(cx, cy + d * s * 0.9);
+      if (d === 2 || d === 3) {
+        const h = d === 2 ? -1 : 1; // 2 = left, 3 = right
+        ctx.moveTo(cx - h * s * 0.7, cy - s); ctx.lineTo(cx - h * s * 0.7, cy + s); ctx.lineTo(cx + h * s * 0.9, cy);
+      } else {
+        ctx.moveTo(cx - s, cy - d * s * 0.7); ctx.lineTo(cx + s, cy - d * s * 0.7); ctx.lineTo(cx, cy + d * s * 0.9);
+      }
       ctx.closePath(); ctx.fill();
     });
   }
