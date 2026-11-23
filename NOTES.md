@@ -1384,3 +1384,9 @@ the bigger stores have the most room.
   +36.5 ± 14.1; cross + bottom rows +54.2 ± 26.9; row + aisles +133.5 ± 17.4. The earlier +57 for the row
   was understated (planned cells in the free zone still blocked as "unplanned"). The bay row is the main
   bottleneck after all.
+- Row split (fixed test mode, 8 seeds vs 716.4): load cells free **+91.9 ± 15.8**, other row cells free
+  +31.4 ± 8.1. Load-cell occupancy (seed 503): passing 69%, loading 15%, waiting for an undocked truck 11%,
+  waiting at a docked truck 6%; all three cells of a truck occupied in only 7 truck-rounds.
+- Suspected planning artifact: a carrier standing on its load cell reserves it for the whole horizon
+  (hold = horizon + 2), so other bots plan detours although it loads and leaves when the truck docks.
+  `LC_HOLD` = n: hold only until the truck docks + n rounds. Testing 1 / 3.

@@ -887,6 +887,7 @@ static BACK_PEN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("
 static ROW_SPLIT: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_SPLIT", 0) as i32);
 static ROWBOOK: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROWBOOK", 0) as i32);
 static AISLE_PAT_ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("AISLE_PAT", 0) == 1);
+static LC_HOLD: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| tune_i("LC_HOLD", 0) as i64);
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -4813,7 +4814,11 @@ impl Brain {
                 let (dd, _) = st.d_load(pb, tr);
                 let r = p.ready[tr];
                 if st.load_cells[tr].contains(&pb) {
-                    intents[b] = Intent::Go { goals: vec![pb], hold: horizon + 2, rank: 0 };
+                    // LC_HOLD: reserve the load cell only until the truck docks plus LC_HOLD rounds (the bot
+                    // loads and leaves), not the whole horizon, so others do not plan detours around it.
+                    let lh = *LC_HOLD;
+                    let hold = if lh > 0 && r.is_finite() { ((r as i64) + lh).min(horizon + 2) } else { horizon + 2 };
+                    intents[b] = Intent::Go { goals: vec![pb], hold, rank: 0 };
                 } else if r - dd > self.cfg.stage_margin {
                     // Truck still away: wait at a staging cell off the corridor.
                     let goals = if st.staging_mask[tr][pb as usize] { vec![pb] } else { st.staging[tr].clone() };
