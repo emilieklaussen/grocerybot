@@ -1368,3 +1368,10 @@ the bigger stores have the most room.
 ### Standing rule (user, 2026-11-23)
 - **Always ask the user for permission before playing any ranked game.** This replaces the earlier
   "play as many ranked games as you want". No scheduled or automatic ranked batches.
+- ❌ `AISLE_PAT=1` (upper-block circulation matched to the westbound row: aisle x=1 and left lanes of 2-wide
+  aisles down, other lanes up; entering an aisle the wrong way also penalised), 4 seeds vs 705.0:
+  AISLE_DIR 10 661.0, 3 691.5.
+- Seed 503, same build: no collisions + no rules 969 vs real 697. Leg excess over BFS: empty -> pick 1.4 vs
+  3.6, loaded -> load 0.9 vs 4.6; at docking the last carrier is 6.5 vs 12.4 steps away; dock -> done 8.1 vs
+  18.6. Rules off with collisions (672): excess 3.7 / 5.3. Collisions slow everything uniformly; no single
+  hotspot.

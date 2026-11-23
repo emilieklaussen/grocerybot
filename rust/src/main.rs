@@ -315,7 +315,21 @@ impl Store {
                 if tune_i("AISLE_FLIP", 0) == 1 {
                     col_dir.iter_mut().for_each(|d| *d = -*d);
                 }
-                st.vdir = (0..n).map(|c| if st.aisle_of[c] >= 0 { col_dir[(c as i32 % w) as usize] } else { 0 }).collect();
+                if tune_i("AISLE_PAT", 0) == 1 {
+                    // AISLE_PAT=1: circulation matched to the westbound bay row. The westmost 1-wide aisle runs
+                    // down, every other 1-wide aisle up; 2-wide aisles run down on the left lane, up on the right.
+                    let first_single = groups.iter().find(|g| g.0 == g.1).map(|g| g.0).unwrap_or(-1);
+                    for &(x0, x1) in &groups {
+                        if x0 == x1 {
+                            col_dir[x0 as usize] = if x0 == first_single { 1 } else { -1 };
+                        } else {
+                            col_dir[x0 as usize] = 1;
+                            col_dir[x1 as usize] = -1;
+                        }
+                    }
+                }
+                let ymax = tune_i("AISLE_YMAX", 999) as i32;
+                st.vdir = (0..n).map(|c| if st.aisle_of[c] >= 0 && (c as i32 / w) < ymax { col_dir[(c as i32 % w) as usize] } else { 0 }).collect();
                 // Circulation segments: vertical runs of one-way aisle cells whose top is not next to the
                 // bay row. Entry/exit follow the lane direction.
                 st.seg_of = vec![-1; n];
@@ -552,7 +566,10 @@ impl Store {
             wgt = tune_i("ROW_W", 1) as u16;
         }
         if !self.vdir.is_empty() {
-            let d = self.vdir[a as usize];
+            let mut d = self.vdir[a as usize];
+            if d == 0 && *AISLE_PAT_ON {
+                d = self.vdir[b as usize]; // entering a one-way aisle from a corridor row
+            }
             let dy = (b as i32 / self.w) - (a as i32 / self.w);
             if d != 0 && dy != 0 && dy != d as i32 {
                 wgt += self.dir_pen;
@@ -869,6 +886,7 @@ static Q_WIN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("Q_W
 static BACK_PEN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("BACK_PEN", 1.5));
 static ROW_SPLIT: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_SPLIT", 0) as i32);
 static ROWBOOK: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROWBOOK", 0) as i32);
+static AISLE_PAT_ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("AISLE_PAT", 0) == 1);
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
