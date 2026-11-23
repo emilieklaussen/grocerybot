@@ -1375,3 +1375,6 @@ the bigger stores have the most room.
   3.6, loaded -> load 0.9 vs 4.6; at docking the last carrier is 6.5 vs 12.4 steps away; dock -> done 8.1 vs
   18.6. Rules off with collisions (672): excess 3.7 / 5.3. Collisions slow everything uniformly; no single
   hotspot.
+- `ACTIVE` (bots >= n get no tasks), 16 seeds vs 718.5: 18 +1.1 ± 14.4, 16 −17.6 ± 10.7. The last two bots add
+  nothing: with collisions the floor (row + aisles) is at capacity, so the lever is fewer moves / row visits
+  per item, not more bot time. Testing `LOAD_W` (objective cost per separate delivery) 3 / 8 on Nightmare.
