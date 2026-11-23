@@ -1319,3 +1319,8 @@ the bigger stores have the most room.
 - Testing `Q_W` / `QR_W`: route cost for deliveries planned at the same truck (and the row) at about the
   same time as other bots' last-round plans (spread arrivals to cut bay-row queues).
 - ❌ `Q_W` (16 seeds vs 736.9): 0.1 −16.9 ± 15.5, 0.3 −7.9 ± 14.0, 0.1 + QR_W 0.05 −12.1 ± 16.4.
+- ⚠ Fresh baseline (shipped settings, same binary family, seeds 501-516) **718.5**, vs the stored 736.9
+  (−18.4 ± 14.4): the stored baseline was lucky or the machine is slower now. Re-compared against 718.5:
+  EFF_W 0.1 +5.4, 0.3 −8.2; EMPTY_ROW 3 +3.9, 10 +0.5; MARGIN 0 +6.1 (+ ROW_DIR_PEN 6 +8.2); Q_W 0.1 +1.5,
+  0.3 +10.5, 0.1 + QR_W 0.05 +6.3; ROW_W 3 −35.2, 5 −50.8; TOURS+JIT 2 −1.2, 4 −4.9; regret JIT 0 −0.4,
+  4 +9.2, 8 + JIT_F 1.3 +6.8 (all ±12-15). Nothing big; all near-zero except ROW_W.
