@@ -856,6 +856,7 @@ static CROSS_DIR: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i(
 static ROW_X0: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_X0", 0) as i32);
 static ROW_X1: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_X1", 9999) as i32);
 static TOUR_FULL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("TOUR_FULL", 0) == 1);
+static HOLD_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("HOLD_W", 0.0));
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -884,9 +885,13 @@ impl<'a> Regret<'a> {
         let mut arr = [-1.0; MAXTR];
         let mut total = 0.0;
         let mut ok = true;
+        let mut psum = [0.0f64; MAXTR];
+        let mut pcnt = [0.0f64; MAXTR];
         for s in stops {
             match *s {
                 Stop::P { tr, cell, .. } => {
+                    psum[tr as usize] += t + st.d(cur, cell) * self.travel + 1.0;
+                    pcnt[tr as usize] += 1.0;
                     // EFF_W: every planned step costs, so routes batch nearby picks (bot time is scarce).
                     total += *EFF_W / *ARRIVAL_W * (st.d(cur, cell) + 1.0);
                     t += st.d(cur, cell) * self.travel + 1.0;
@@ -913,6 +918,12 @@ impl<'a> Regret<'a> {
                     load -= aboard[tr];
                     aboard[tr] = 0;
                     arr[tr] = t;
+                    if *HOLD_W > 0.0 {
+                        // HOLD_W: rounds a picked item rides before it is loaded cost bot capacity.
+                        total += *HOLD_W / *ARRIVAL_W * (pcnt[tr] * t - psum[tr]);
+                    }
+                    psum[tr] = 0.0;
+                    pcnt[tr] = 0.0;
                     // Each separate delivery costs LOAD_W extra (scaled into ARRIVAL_W units), so an
                     // order's items gather on fewer carriers that can all stand on the bay at docking.
                     total += t + self.load_w / *ARRIVAL_W;

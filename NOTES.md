@@ -1291,3 +1291,4 @@ the bigger stores have the most room.
   (5.8 vs 4.4 bots on it, visits 11.7 vs 8.5 rounds): they stage on it next to their truck and use it as the
   lateral highway; dock -> done drops 18.6 -> 14.2. Each real row visit delivers only ~1.3 items.
 - ❌ Full tours only (`TOUR_FULL`, prototype `P_FULL`): prototype without collisions 897.2 vs 981.5 (12 seeds).
+- ❌ Rust TOURS + TOUR_FULL + JIT (8 seeds vs 729.0): LATE_W 0.3 JIT 4 −73.2; LATE_W 0.1 JIT 8 −54.5.
