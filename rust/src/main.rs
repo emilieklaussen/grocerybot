@@ -159,6 +159,7 @@ struct Store {
     circ: Vec<(u16, u16)>, // CIRCULATE: one-way aisle segments away from the bay row: (entry, exit)
     traffic: Vec<u16>,     // TRAFFIC: extra cost of a step out of cell c in direction d (index c*4+d)
     visits: Vec<f32>,      // planned visits per cell (last round's paths), for the A*-only spread cost
+    cross: Vec<bool>,      // cells of one-cell-high cross rows (CROSS_DIR)
     seg_of: Vec<i16>,      // segment index of a cell, -1 if none
     dir_pen: u16,
     n_aisles: usize,
@@ -257,7 +258,7 @@ impl Store {
             w, h, n, walk, nbrs, item_ids, item_ix, access, items_by_type, type_ix, truck_ix, truck_ids, load_cells,
             load_mask, spawn,
             parking: vec![], parking_mask: vec![], load_row: vec![], central_park: vec![], central_mask: vec![],
-            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![], aisle_of: vec![], n_aisles: 0, vdir: vec![], dir_pen: 0, circ: vec![], seg_of: vec![], traffic: vec![], visits: vec![],
+            staging: vec![], staging_mask: vec![], zone_goals: vec![], dist: vec![], set_cache: RefCell::new(HashMap::new()), roww: vec![], aisle_of: vec![], n_aisles: 0, vdir: vec![], dir_pen: 0, circ: vec![], seg_of: vec![], traffic: vec![], visits: vec![], cross: vec![],
         };
         // Aisles: runs of walkable cells in rows that hold shelves, numbered by column (same columns in
         // every shelf row); cross rows and the bay row belong to no aisle.
@@ -410,6 +411,8 @@ impl Store {
         // parked bots there block the junctions of every aisle with the only lateral corridor.
         let full = |y: i32| y > 0 && y < st.h - 1 && (1..w - 1).all(|x| st.walk[(y * w + x) as usize]);
         let thin = |y: i32| tune_i("NOTHIN", 0) == 1 && full(y) && !full(y - 1) && !full(y + 1);
+        let thin_row = |y: i32| full(y) && !full(y - 1) && !full(y + 1);
+        st.cross = (0..n).map(|c| st.walk[c] && thin_row(c as i32 / w)).collect();
         let mut parking: Vec<u16> = walk_cells.iter().copied().filter(|&c| !near(c as i32 / w) && !access_mask[c as usize] && !cut[c as usize] && !thin(c as i32 / w)).collect();
         if parking.len() < nb + 4 {
             parking = walk_cells.iter().copied().filter(|&c| !near(c as i32 / w)).collect();
@@ -554,6 +557,20 @@ impl Store {
         }
         if !self.traffic.is_empty() {
             wgt += self.traffic[a as usize * 4 + Store::dir_of(self.w, a, b)];
+        }
+        // CROSS_DIR: one-way one-cell-high cross rows (fully open rows between shelf rows).
+        if *CROSS_DIR != 0 && !self.cross.is_empty() && self.cross[a as usize] && self.cross[b as usize] {
+            let dx = b as i32 - a as i32;
+            if dx.abs() == 1 && dx != *CROSS_DIR {
+                wgt += *ROW_DIR_PEN;
+            }
+        }
+        // ROW_DIR: one-way bay row (+1 eastbound, -1 westbound); a step against it costs ROW_DIR_PEN.
+        if *ROW_DIR != 0 && !self.load_row.is_empty() && self.load_row[a as usize] && self.load_row[b as usize] {
+            let dx = b as i32 - a as i32;
+            if dx != *ROW_DIR {
+                wgt += *ROW_DIR_PEN;
+            }
         }
         wgt
     }
@@ -831,6 +848,9 @@ static NORES_ROW: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i
 static ONEWAY: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("ONEWAY", 0.0));
 static ONE_TRUCK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("ONE_TRUCK", 0) == 1);
 static TRAFFIC_AF: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("TRAFFIC_AF", 0.0));
+static CROSS_DIR: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("CROSS_DIR", 0) as i32);
+static ROW_DIR: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_DIR", 0) as i32);
+static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
 static UNPL_C: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("UNPL_C", 1.6));
 static EFF_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("EFF_W", 0.0));
 static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
