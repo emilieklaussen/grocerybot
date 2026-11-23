@@ -878,6 +878,27 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
 - ❌ PIBT again, in Rust (`GB_PIBT=1`, priority = age + 30 x urgency, ID-order following, higher-index
   blockers pushed while the pusher waits): Nightmare 15-25. The bay row freezes by round ~80: push chains
   need decreasing bot ids, so most pushes fail. Confirms the 2026-10-29 result.
+- Nightmare leaderboard (2026-11-23): ~40 players >= 937, top 1059; #2 has only 236 games overall, so ~1000
+  is reachable with a reproducible method, not luck. 1059 implies ~100 orders, i.e. a mean truck stay of ~5
+  rounds (ours ~21 with collisions, ~10 in the no-collision prototype).
+- **Fleet-size scaling** (prototype `tours2.py`, no collisions, `SIM_BOTS` override, 4 seeds): 12 bots 681,
+  16 820, 20 921, 30 1038, 40 1048. Bot time is the binding resource at 20 bots: the top teams get ~30 bots'
+  worth of work out of 20.
+- Information is not the limit: with the next order of every truck shown a full trip early (`SIM_PEEK`,
+  offline only) the prototype gains only +8 (915 -> 923); the extra work just ties up more carriers.
+- Prototype variants without collisions, all ~920: makespan-aware lateness (only the order's latest task
+  counts) 918-922 (LATE_W 1 886, 3 827); two-order tours for nearby trucks (`tours3.py`) 924 / 910 vs 927;
+  idle parking spread over the store (k-center) 857, bottom rows 873 vs cross row 916.
+- **Fully one-way streets** (`oneway.py`, greedy collision-aware mover, real collisions): hand-made plan 572
+  with collisions vs 560 without, i.e. **no collision loss at all**, but the detours cost a lot: mean
+  truck->item->truck round trip 45.1 (hand plan) / 40.1 (hill-climbed plan, `design.py`) vs 30.3 two-way;
+  one-way bay row only: 35.5. The same greedy mover on two-way streets gridlocks (260).
+- Excess moves vs BFS per leg (seed 501): shipped bot empty legs +3.5, carrying legs +2.5; with bay-row
+  collisions off +3.3 / +1.0; prototype without collisions +1.5 / +0.2. Moves per pick 17.3 / 15.9 / 12.7.
+  ~25% of the shipped bot's moves are traffic detours.
+- ❌ More Rust tries (8 seeds vs 714.1): `READY_PAD` 5 / 10 −10.2 / −12.9; bigger compute (HORIZON 24,
+  EXPANSIONS 10000, PP_TRIES 80, PP_BUDGET 0.5; 154 s per game) +3.2; `TRAFFIC_H` 18 −3.5; `TRAFFIC_F` 0.5
+  −82.2; `TOURS` + light stock −79.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint

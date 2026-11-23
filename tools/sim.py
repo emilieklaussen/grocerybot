@@ -30,7 +30,10 @@ CAPACITY = 3
 
 def load_layout(store):
     with open(os.path.join(HERE, "stores", f"{store}.json")) as f:
-        return json.load(f)
+        lay = json.load(f)
+    if os.environ.get("SIM_BOTS"):  # offline experiments only: override the fleet size
+        lay["bots"] = int(os.environ["SIM_BOTS"])
+    return lay
 
 
 class Engine:
@@ -80,6 +83,11 @@ class Engine:
                 "total_orders": layout.get("total_orders_at_start", 50),
             }
         self.items_delivered = 0
+        # SIM_PEEK (offline experiments only): pre-draw each truck's next order and show it as next_order.
+        self.peek = bool(os.environ.get("SIM_PEEK")) and state is None
+        if self.peek:
+            for t in self.s["trucks"]:
+                t["_peek"] = self.new_order()
 
     def new_order(self):
         lo, hi = ORDER_SIZE[self.store]
@@ -168,7 +176,12 @@ class Engine:
             elif t["state"] == "leaving":
                 t["state"] = "away"
                 t["rounds_until_back"] -= 1
-                t["order"] = t.pop("_next", None) or self.new_order()
+                if self.peek:
+                    t.pop("_next", None)
+                    t["order"] = t["_peek"]
+                    t["_peek"] = self.new_order()
+                else:
+                    t["order"] = t.pop("_next", None) or self.new_order()
                 s["total_orders"] += 1
             elif t["state"] == "away":
                 t["rounds_until_back"] -= 1
@@ -183,6 +196,9 @@ class Engine:
         obs = copy.deepcopy(self.s)
         for t in obs["trucks"]:
             t.pop("_next", None)
+            pk = t.pop("_peek", None)
+            if self.peek:
+                t["next_order"] = pk
         return obs
 
 
