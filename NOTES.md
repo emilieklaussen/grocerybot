@@ -1255,3 +1255,10 @@ the bigger stores have the most room.
 | `arxiv.org` | Papers on multi-agent path finding (PIBT, LaCAM, windowed hierarchical cooperative A* (WHCA*), MAPF with pickup and delivery) |
 | `movingai.com` | MAPF benchmark maps and references |
 | `raw.githubusercontent.com` | Read reference implementations of PIBT/LaCAM (ideas only; no code copied without a compatible license) |
+
+### Ranked v8 batch (one-way westbound bay row, 2026-11-23 04:39–06:19 UTC, 50 games)
+- Nightmare: 38 games, mean 728.3, best **788** (76 orders; old best 757). The old version's ranked mean was ~705, so about +23, in line with the +16.7 simulator gain.
+- Expert: 7 games, mean 281.9, best 298 (no new best; Expert keeps the two-way row).
+- Easy: 5 games, mean 185.8, best 191 (no new best).
+- Total best 1877 (was 1846), rank #119 (was #128).
+- Nightmare is still far from the top (~1000). The plateau of tours without collisions (~920) and the fleet-size tests suggest congestion near trucks is the cap. Next idea: stays of ~5 rounds at trucks instead of ~21 (stage items near trucks before the order is revealed).
