@@ -52,6 +52,7 @@ STAY = float(os.environ.get("P_STAY", "3"))
 TRIP = float(os.environ.get("P_TRIP", "22"))
 STATS = Counter()
 JIT = float(os.environ.get("P_JIT", "-1"))
+FULL = int(os.environ.get("P_FULL", "0"))
 OT = {}
 M = None
 task = {}  # bot -> [order id, [types still to pick]]
@@ -197,6 +198,8 @@ def decide(s):
                     rest = list((Counter(un) - have).elements())
                     for k in range(min(room, len(rest)), -1, -1):
                         if k == 0 and not base:
+                            continue
+                        if FULL and k < min(room, len(rest)):
                             continue
                         for grp in set(itertools.combinations(sorted(rest), k)):
                             mv, seq = tour(pos[b], list(grp), t)

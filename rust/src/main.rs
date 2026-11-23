@@ -855,6 +855,7 @@ static TRAFFIC_AF: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f
 static CROSS_DIR: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("CROSS_DIR", 0) as i32);
 static ROW_X0: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_X0", 0) as i32);
 static ROW_X1: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROW_X1", 9999) as i32);
+static TOUR_FULL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("TOUR_FULL", 0) == 1);
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -4434,6 +4435,9 @@ impl Brain {
                         for k in (0..=kmax).rev() {
                             if k == 0 && base.is_empty() {
                                 continue;
+                            }
+                            if *TOUR_FULL && k < kmax {
+                                continue; // TOUR_FULL: only full tours (fewer bay-row visits)
                             }
                             // combinations of size k from rest
                             let n = rest.len();

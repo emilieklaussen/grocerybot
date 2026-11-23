@@ -1287,3 +1287,7 @@ the bigger stores have the most room.
   (Zone off in the simulator only, planner unchanged: ~0, as expected.)
 - Bay-row use (shipped bot replay, seed 3): 4.2 bots on the row on average (max 9), 243 visits of 8.6 rounds
   with 1.02 loads each; row time: moving 74%, loading 12%, waiting 14%.
+- Bay row free vs real (Rust, seed 503, one replay each): 798 vs 697. With the row free, bots use it MORE
+  (5.8 vs 4.4 bots on it, visits 11.7 vs 8.5 rounds): they stage on it next to their truck and use it as the
+  lateral highway; dock -> done drops 18.6 -> 14.2. Each real row visit delivers only ~1.3 items.
+- ❌ Full tours only (`TOUR_FULL`, prototype `P_FULL`): prototype without collisions 897.2 vs 981.5 (12 seeds).
