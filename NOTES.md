@@ -1324,3 +1324,11 @@ the bigger stores have the most room.
   EFF_W 0.1 +5.4, 0.3 −8.2; EMPTY_ROW 3 +3.9, 10 +0.5; MARGIN 0 +6.1 (+ ROW_DIR_PEN 6 +8.2); Q_W 0.1 +1.5,
   0.3 +10.5, 0.1 + QR_W 0.05 +6.3; ROW_W 3 −35.2, 5 −50.8; TOURS+JIT 2 −1.2, 4 −4.9; regret JIT 0 −0.4,
   4 +9.2, 8 + JIT_F 1.3 +6.8 (all ±12-15). Nothing big; all near-zero except ROW_W.
+- **Rust without collisions (fixed `NORES` test mode, 8 seeds):** shipped 892.4; two-way row 918.4; two-way
+  row + no TRAFFIC **992.8** (above the Python prototypes). TOURS + JIT: 870.9 / 882.2 (two-way) / 949.6
+  (no TRAFFIC). The regret planner is strong; the loss is in movement: 993 without collisions vs 718.5 with.
+  (TRAFFIC costs are inflated without collisions since stacked bots' paths overlap, so 993 -> 892 is not the
+  real cost of the traffic rules.)
+- Immediate move reversals (A -> B -> A): 6.0% of moves with collisions (row 140, upper aisles 159), 4.8%
+  without (TOURS) - partly target switching, not only dodging. Testing `BACK_PEN` (cost of undoing last
+  round's move, 1.5) 4 / 8.

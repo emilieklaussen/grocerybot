@@ -863,6 +863,7 @@ thread_local! { static ASTAR_EMPTY: std::cell::Cell<bool> = const { std::cell::C
 static Q_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("Q_W", 0.0));
 static QR_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("QR_W", 0.0));
 static Q_WIN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("Q_WIN", 2.0));
+static BACK_PEN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("BACK_PEN", 1.5));
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -2613,7 +2614,7 @@ impl Brain {
                         cost = *UNPL_C;
                     }
                     if nt == 1 && Some(nc) == back {
-                        cost += 1.5; // discourage undoing last round's move
+                        cost += *BACK_PEN; // discourage undoing last round's move
                     }
                 }
                 let ng = g + cost;
