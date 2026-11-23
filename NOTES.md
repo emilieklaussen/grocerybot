@@ -1332,3 +1332,6 @@ the bigger stores have the most room.
 - Immediate move reversals (A -> B -> A): 6.0% of moves with collisions (row 140, upper aisles 159), 4.8%
   without (TOURS) - partly target switching, not only dodging. Testing `BACK_PEN` (cost of undoing last
   round's move, 1.5) 4 / 8.
+- `BACK_PEN` (16 seeds vs fresh 718.5): 4 +14.8 ± 14.1, 8 +9.0 ± 9.5.
+- Upper block (bay row + upper aisles) holds 12.4 of 20 bots on average (p90 15). Added `UPPER_CAP`
+  (admission control from the cross row; carriers first).

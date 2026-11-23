@@ -4967,6 +4967,37 @@ impl Brain {
                 }
             }
         }
+        // UPPER_CAP: admission control for the upper block (bay row + upper aisles, rows 1..cross-1).
+        // A bot about to enter it from the cross row waits while the block already holds UPPER_CAP bots;
+        // carriers (lowest rank, then nearest) are admitted first.
+        let cap = tune_i("UPPER_CAP", 0) as usize;
+        if cap > 0 {
+            let st = self.store.as_ref().unwrap();
+            let w = st.w;
+            let cross_y = 9;
+            let ys: Vec<i32> = p.pos.iter().map(|&c| c as i32 / w).collect();
+            let mut inside = ys.iter().filter(|&&y| y >= 1 && y < cross_y).count();
+            let mut cand: Vec<(i32, usize, usize)> = vec![];
+            for b in 0..nb {
+                if ys[b] != cross_y {
+                    continue;
+                }
+                let Intent::Go { goals, rank, .. } = &intents[b] else { continue };
+                if goals.is_empty() || !goals.iter().all(|&g| (g as i32 / w) < cross_y) {
+                    continue;
+                }
+                let carry = if p.inv_list[b].is_empty() { 1 } else { 0 };
+                cand.push((*rank * 2 + carry, b, b));
+            }
+            cand.sort();
+            for &(_, b, _) in &cand {
+                if inside < cap {
+                    inside += 1;
+                } else {
+                    intents[b] = Intent::Go { goals: vec![p.pos[b]], hold: 2, rank: 3 };
+                }
+            }
+        }
         // 4. Prioritized planning: acting bots, then stuck bots, then by role. A bot that cannot
         // get out of a higher-priority bot's way jumps to the front and planning restarts.
         let movers: Vec<usize> = (0..nb).filter(|&b| matches!(intents[b], Intent::Go { .. })).collect();
