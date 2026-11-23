@@ -1318,3 +1318,4 @@ the bigger stores have the most room.
   Rust movement layer (978 -> 714), the regret planner ~16% (~880 -> 737).
 - Testing `Q_W` / `QR_W`: route cost for deliveries planned at the same truck (and the row) at about the
   same time as other bots' last-round plans (spread arrivals to cut bay-row queues).
+- ❌ `Q_W` (16 seeds vs 736.9): 0.1 −16.9 ± 15.5, 0.3 −7.9 ± 14.0, 0.1 + QR_W 0.05 −12.1 ± 16.4.

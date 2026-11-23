@@ -2606,7 +2606,7 @@ impl Brain {
                     if !res.can_arrive(me, nc, nt as usize) {
                         continue;
                     }
-                    if unplanned[nc as usize] {
+                    if unplanned[nc as usize] && !*NORES {
                         if nt == 1 {
                             continue;
                         }
