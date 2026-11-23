@@ -10,6 +10,16 @@ are drawn from the documented ranges; layouts come from tools/stores/*.json.
 """
 
 import argparse
+
+
+def _nocoll_zone(c):
+    """SIM_NOCOLL_ZONE (offline diagnosis): comma list of row1, cross, bottom, aisles; collisions are off there."""
+    z = os.environ.get("SIM_NOCOLL_ZONE")
+    if not z:
+        return False
+    y = c[1]
+    k = "row1" if y == 1 else "cross" if y == 9 else "bottom" if y >= 15 else "aisles"
+    return k in z.split(",")
 import copy
 import json
 import os
@@ -129,7 +139,7 @@ class Engine:
                     continue
                 if nxt in self.walls or nxt in self.shelves:
                     continue
-                if occupied[nxt] and nxt != self.spawn and not os.environ.get("SIM_NOCOLL") and not (os.environ.get("SIM_NOCOLL_ROW") and nxt[1] == 1):
+                if occupied[nxt] and nxt != self.spawn and not os.environ.get("SIM_NOCOLL") and not (os.environ.get("SIM_NOCOLL_ROW") and nxt[1] == 1) and not _nocoll_zone(nxt):
                     continue
                 occupied[pos] -= 1
                 occupied[nxt] += 1
