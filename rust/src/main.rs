@@ -831,6 +831,7 @@ static NORES_ROW: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i
 static ONEWAY: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("ONEWAY", 0.0));
 static ONE_TRUCK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("ONE_TRUCK", 0) == 1);
 static TRAFFIC_AF: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("TRAFFIC_AF", 0.0));
+static UNPL_C: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("UNPL_C", 1.6));
 static EFF_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("EFF_W", 0.0));
 static NEAREST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| tune_i("NEAREST", 6) as usize);
 
@@ -1223,6 +1224,103 @@ impl<'a> Regret<'a> {
             stops.retain(|s| *s != Stop::L { tr });
         }
         self.commit(bid, stops);
+    }
+}
+
+/// PIBT (Okumura et al., AIJ 2022) adapted to ID-order moves: a bot may enter a cell another bot leaves
+/// this round only if that bot has a lower index (it moves first). A higher-index blocker is still pushed
+/// out (the pusher waits and enters next round).
+struct Pibt<'a> {
+    nbrs: &'a [Vec<u16>],
+    pos: Vec<u16>,
+    occ: Vec<i32>,           // bot standing in each cell now (-1 none; spawn never counts)
+    next: Vec<Option<u16>>,  // decided next cell per bot
+    resv: Vec<i32>,          // cell -> bot that will stand there next round (-1 none, -2 must stay empty)
+    dist: Vec<Rc<Vec<u16>>>, // per bot distance-to-goal map (empty = fixed bot)
+    tie: Vec<f64>,           // per bot random tie-break
+    spawn: Option<u16>,
+}
+
+impl<'a> Pibt<'a> {
+    fn d(&self, b: usize, c: u16) -> f64 {
+        hget(&self.dist[b], c).unwrap_or(1e4)
+    }
+    fn free_next(&self, c: u16) -> bool {
+        Some(c) == self.spawn || self.resv[c as usize] == -1
+    }
+    fn set(&mut self, b: usize, c: u16) {
+        self.next[b] = Some(c);
+        if Some(c) != self.spawn {
+            self.resv[c as usize] = b as i32;
+        }
+    }
+    fn unset(&mut self, b: usize) {
+        if let Some(c) = self.next[b].take() {
+            if Some(c) != self.spawn && self.resv[c as usize] == b as i32 {
+                self.resv[c as usize] = -1;
+            }
+        }
+    }
+    /// Decide bot i's move; `from` is the cell of the bot pushing i (i may not enter it and may not stay).
+    /// Returns false if a pushed bot could not get out of the way.
+    fn run(&mut self, i: usize, from: Option<u16>, depth: usize) -> bool {
+        let pi = self.pos[i];
+        let mut cands: Vec<u16> = self.nbrs[pi as usize].clone();
+        if from.is_none() {
+            cands.push(pi);
+        }
+        let tie = self.tie[i];
+        let mut keyed: Vec<(f64, u16)> = cands.iter().map(|&c| {
+            let jit = ((c as f64) * 0.618 + tie).fract() * 0.01;
+            let dc = self.d(i, c);
+            (dc + if c == pi { if dc == 0.0 { -0.1 } else { 0.5 } } else { 0.0 } + jit, c)
+        }).collect();
+        keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        for &(_, v) in &keyed {
+            if Some(v) == from || !self.free_next(v) {
+                continue;
+            }
+            let j = if Some(v) == self.spawn { -1 } else { self.occ[v as usize] };
+            if j < 0 || j as usize == i {
+                self.set(i, v);
+                return true;
+            }
+            let j = j as usize;
+            if let Some(nj) = self.next[j] {
+                // Decided occupant: follow it out only if it moves first (lower index).
+                if nj != v && j < i {
+                    self.set(i, v);
+                    return true;
+                }
+                continue;
+            }
+            if self.dist[j].is_empty() || depth > 24 {
+                continue; // fixed bot (picking / loading) or chain too long
+            }
+            if j < i {
+                self.set(i, v);
+                if self.run(j, Some(pi), depth + 1) {
+                    return true;
+                }
+                self.unset(i);
+            } else if from.is_none() {
+                // Higher-index blocker: push it out while this bot waits; it enters next round.
+                self.set(i, pi);
+                let keep = self.resv[v as usize];
+                self.resv[v as usize] = -2;
+                let ok = self.run(j, Some(pi), depth + 1);
+                self.resv[v as usize] = keep;
+                if ok {
+                    return true;
+                }
+                self.unset(i);
+            }
+        }
+        if from.is_none() {
+            self.set(i, pi);
+            return true;
+        }
+        false
     }
 }
 
@@ -2158,6 +2256,7 @@ struct Brain {
     tours: Vec<(i32, Vec<u8>)>, // TOURS: per bot (truck or -1, types still to pick)
     tour_inv: Vec<TC>,         // TOURS: last round's inventory counts
     tour_dock: Vec<i32>,
+    pibt_age: Vec<f64>,        // PIBT: rounds since each bot last stood at its goal
     last_seg: Vec<i16>,
     ph_hold: Vec<Vec<(u8, usize, u32)>>, // guessed (phantom) items carried: (type, truck, truck generation)
     solo_done: Vec<u32>,
@@ -2219,6 +2318,7 @@ impl Brain {
             tours: vec![],
             tour_inv: vec![],
             tour_dock: vec![],
+            pibt_age: vec![],
             last_seg: vec![],
             ph_hold: vec![],
             solo_done: vec![],
@@ -2443,7 +2543,7 @@ impl Brain {
                         if nt == 1 {
                             continue;
                         }
-                        cost = 1.6;
+                        cost = *UNPL_C;
                     }
                     if nt == 1 && Some(nc) == back {
                         cost += 1.5; // discourage undoing last round's move
@@ -4741,6 +4841,9 @@ impl Brain {
         }).collect();
         keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.1.partial_cmp(&b.1).unwrap()).then(a.2.cmp(&b.2)));
         let mut order: Vec<usize> = keyed.iter().map(|k| k.2).collect();
+        if tune_i("PIBT", 0) == 1 {
+            return self.pibt_moves(p, &intents);
+        }
         let mut acts = vec![];
         for _ in 0..4 {
             let (a, failed) = self.plan_moves(p, &intents, &order, t0);
@@ -4813,6 +4916,68 @@ impl Brain {
                 }
             }
         }
+        acts
+    }
+
+    fn pibt_moves(&mut self, p: &Parsed, intents: &[Intent]) -> Vec<Action> {
+        let nb = p.pos.len();
+        if self.pibt_age.len() != nb {
+            self.pibt_age = vec![0.0; nb];
+        }
+        let mut acts = vec![Action::Wait; nb];
+        let mut dist: Vec<Rc<Vec<u16>>> = vec![Rc::new(vec![]); nb];
+        let mut prio = vec![f64::NEG_INFINITY; nb];
+        let rank_w = tune_f("PIBT_RANK", 30.0);
+        {
+            let st = self.store.as_ref().unwrap();
+            for b in 0..nb {
+                match &intents[b] {
+                    Intent::Act(a) => acts[b] = a.clone(),
+                    Intent::Go { goals, rank, .. } => {
+                        dist[b] = st.dist_to_set(goals);
+                        if goals.contains(&p.pos[b]) {
+                            self.pibt_age[b] = 0.0;
+                        } else {
+                            self.pibt_age[b] += 1.0;
+                        }
+                        prio[b] = self.pibt_age[b] + rank_w * (4 - (*rank).min(4)) as f64;
+                    }
+                }
+            }
+        }
+        let tie: Vec<f64> = (0..nb).map(|_| self.rng.random()).collect();
+        let next: Vec<u16> = {
+            let st = self.store.as_ref().unwrap();
+            let mut occ = vec![-1i32; st.n];
+            for b in 0..nb {
+                if Some(p.pos[b]) != st.spawn {
+                    occ[p.pos[b] as usize] = b as i32;
+                }
+            }
+            let mut ctx = Pibt { nbrs: &st.nbrs, pos: p.pos.clone(), occ, next: vec![None; nb], resv: vec![-1; st.n], dist, tie, spawn: st.spawn };
+            for b in 0..nb {
+                if ctx.dist[b].is_empty() {
+                    let c = p.pos[b];
+                    ctx.set(b, c);
+                }
+            }
+            let mut order: Vec<usize> = (0..nb).filter(|&b| !ctx.dist[b].is_empty()).collect();
+            order.sort_by(|&a, &b| prio[b].partial_cmp(&prio[a]).unwrap().then(a.cmp(&b)));
+            for &b in &order {
+                if ctx.next[b].is_none() {
+                    ctx.run(b, None, 0);
+                }
+            }
+            (0..nb).map(|b| ctx.next[b].unwrap_or(p.pos[b])).collect()
+        };
+        let mut paths = vec![vec![]; nb];
+        for b in 0..nb {
+            if let Intent::Go { .. } = intents[b] {
+                acts[b] = if next[b] == p.pos[b] { Action::Wait } else { self.move_to(p.pos[b], next[b]) };
+                paths[b] = vec![p.pos[b], next[b]];
+            }
+        }
+        self.flow_paths = paths;
         acts
     }
 

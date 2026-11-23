@@ -863,6 +863,21 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
   items, then picks). Without collisions the Rust movement layer misbehaves (two bots stacked on one cell
   never move), so Rust no-collision numbers are not reliable for this mode; tests use real collisions.
   With collisions, 8 seeds: −12.1 ± 21.7 vs shipped (702 vs 714).
+  TOUR_LATE_W 0.03 −17.4, 0.3 −25.9, 1.0 −50.4 (8 seeds). Not shipped.
+- Where Nightmare time goes with collisions (seed 501, shipped bot): at every docking all needed types are
+  already in some bot's hands; the last carrier picks its last item 6.6 rounds before docking, 15.9 BFS
+  steps from the truck, and needs 27.2 rounds for that leg (23.7 moves: upper aisles 10.2, bay row 7.1,
+  cross row 5.4; 2.1 waits). The last leg runs ~1.7x the BFS distance; that slip is the collision cost.
+  Last items are spread over all types (far types only mildly over-represented: yogurt 1.8x, rice 1.8x).
+  A bay-row visit lasts 9.2 rounds with a 5.1-cell lateral span (~4.5 rounds over the minimum).
+- ❌ Nightmare tries (8 seeds vs 714.1; same-build baseline re-run: 717.9, +3.8): `NOTHIN` (no parking on
+  the one-cell cross row y=9) −16.9; `ONE_TRUCK` −22.9; `ROW_TAX` 0 −26.1; `TRAVEL` 1.7 −3.8; light far-type
+  stock `SPEC` 1 copies 1 / 2 (SPEC_MIN 10) −13.2 / −8.4, SPEC 2 copies 2 −55.1; `CARRY_PRIO` 5 / 10 −9.0 /
+  +5.4; `UNPL_C` (A* cost through not-yet-planned bots' cells, 1.6) 1.0 / 3.0 −8.8 / −7.5; `ROW_W` 2 −6.2;
+  `EFF_W` (walking cost in the regret objective) 0.3 −3.8, 1.0 −47.8 (4 seeds).
+- ❌ PIBT again, in Rust (`GB_PIBT=1`, priority = age + 30 x urgency, ID-order following, higher-index
+  blockers pushed while the pusher waits): Nightmare 15-25. The bay row freezes by round ~80: push chains
+  need decreasing bot ids, so most pushes fail. Confirms the 2026-10-29 result.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
