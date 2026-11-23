@@ -1279,3 +1279,11 @@ the bigger stores have the most room.
 - The prototype itself with real collisions deadlocks (~20 points), so its planner gain cannot be measured
   with collisions except through the Rust movement layer, where it does not survive. Collisions remain the
   binding gap (Rust ~880 without collisions vs ~730 with).
+
+### Where collisions cost points (2026-11-23)
+- `SIM_NOCOLL_ZONE` (simulator) + `GB_NORES_ZONE` (planner) turn collisions off in one zone (offline only).
+  Nightmare 8 seeds vs 729.0: bay row only **+57.0 ± 12.7**; aisles +13.9 ± 18.2; cross + bottom rows −34.2
+  (stacked bots misbehave); everywhere +53.0 ± 41.7. Nearly all of the collision cost is on the bay row.
+  (Zone off in the simulator only, planner unchanged: ~0, as expected.)
+- Bay-row use (shipped bot replay, seed 3): 4.2 bots on the row on average (max 9), 243 visits of 8.6 rounds
+  with 1.02 loads each; row time: moving 74%, loading 12%, waiting 14%.

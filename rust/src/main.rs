@@ -2614,7 +2614,8 @@ impl Brain {
             res.row1 = (0..st.n).map(|c| {
                 let y = c as i32 / st.w;
                 let k = if y == 1 { "row1" } else if y == 9 { "cross" } else if y >= 15 { "bottom" } else { "aisles" };
-                z.split(',').any(|q| q == k)
+                let isload = st.load_cells.iter().any(|l| l.contains(&(c as u16)));
+                z.split(',').any(|q| q == k || (y == 1 && ((q == "row1load" && isload) || (q == "row1other" && !isload))))
             }).collect();
         }
         for b in 0..nb {

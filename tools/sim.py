@@ -12,6 +12,9 @@ are drawn from the documented ranges; layouts come from tools/stores/*.json.
 import argparse
 
 
+_LAYOUT = None
+
+
 def _nocoll_zone(c):
     """SIM_NOCOLL_ZONE (offline diagnosis): comma list of row1, cross, bottom, aisles; collisions are off there."""
     z = os.environ.get("SIM_NOCOLL_ZONE")
@@ -19,7 +22,11 @@ def _nocoll_zone(c):
         return False
     y = c[1]
     k = "row1" if y == 1 else "cross" if y == 9 else "bottom" if y >= 15 else "aisles"
-    return k in z.split(",")
+    zs = z.split(",")
+    if y == 1 and ("row1load" in zs or "row1other" in zs):
+        isload = any(list(c) in t["load_cells"] for t in _LAYOUT["trucks"]) if _LAYOUT else False
+        return ("row1load" in zs and isload) or ("row1other" in zs and not isload)
+    return k in zs
 import copy
 import json
 import os
@@ -43,6 +50,8 @@ def load_layout(store):
         lay = json.load(f)
     if os.environ.get("SIM_BOTS"):  # offline experiments only: override the fleet size
         lay["bots"] = int(os.environ["SIM_BOTS"])
+    global _LAYOUT
+    _LAYOUT = lay
     return lay
 
 
