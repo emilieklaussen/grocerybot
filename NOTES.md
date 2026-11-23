@@ -1362,3 +1362,5 @@ the bigger stores have the most room.
 - `ROWBOOK` 1: last round's chosen paths book their future bay-row cells for the same bot (first come first
   served; other bots plan around them whatever their priority); 2: book all future cells. A bot that did not
   follow its plan loses its bookings. 2 seeds: 715.5 / 703.0 vs 713.5.
+- ❌ `ROWBOOK` (16 seeds vs 718.5): 1 −6.2 ± 16.1, 2 −8.5 ± 12.5. As the pre-build analysis suggested, the row
+  is not where the last carrier loses its time.
