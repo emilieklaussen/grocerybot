@@ -1296,3 +1296,9 @@ the bigger stores have the most room.
   0.3 −12.8 (all within noise).
 - Null test: same-build and shipped binary on 501-508 vs the stored baseline: −2.9 ± 26.6 / −6.5 ± 28.4.
   8-seed noise is ~±27; use 16+ seeds for decisions.
+- ❌ Bay-row lateral weight `ROW_W` (16 seeds vs 736.9): 3 −53.6 ± 11.4, 5 −69.2 ± 14.1. The row is the
+  essential lateral shortcut. `EMPTY_ROW` (A* cost for empty bots riding along the row) 3 −14.5, 10 −17.9.
+  `EFF_W` 0.1 −13.0, 0.3 −26.6.
+- Bot time (seed 503): move loaded 48%, move empty 26%, still empty 15%, still loaded 5%, picks 4%, loads 2.5%.
+  ~22.6 moves per delivered item, the same as fetching every item alone from its truck and back (2 x 11.2):
+  multi-item trips gain nothing because the picks sit in far-apart clusters.
