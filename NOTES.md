@@ -1274,3 +1274,8 @@ the bigger stores have the most room.
 - ❌ Rust `JIT` in the regret planner (16 seeds vs 736.9): JIT 4 −9.1 ± 19.2, JIT 8 + JIT_F 1.3 −11.6 ± 13.4,
   JIT 0 −18.8 ± 10.2. The multi-truck regret routes lose more from hidden units than they gain.
 - Testing `TOURS=1 JIT=4 JIT_REG=0` (JIT gate inside the one-truck-per-trip assigner, as in the prototype).
+- ❌ Rust `TOURS=1` + JIT gate (8 seeds vs 729.0): JIT 4 −14.4 ± 8.2; JIT 4 + LATE_W 0.3 −0.4 ± 18.8 (TOURS
+  LATE_W 0.3 alone was −25.9, so JIT is worth ~+25 inside TOURS); JIT 8 −29.0; JIT_F 1.3 −6.6; LATE_W 0.6 −18.4.
+- The prototype itself with real collisions deadlocks (~20 points), so its planner gain cannot be measured
+  with collisions except through the Rust movement layer, where it does not survive. Collisions remain the
+  binding gap (Rust ~880 without collisions vs ~730 with).
