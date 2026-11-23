@@ -899,6 +899,14 @@ Shared-claims variant of the same planner was too slow (> 30 min for 16 games) a
 - ❌ More Rust tries (8 seeds vs 714.1): `READY_PAD` 5 / 10 −10.2 / −12.9; bigger compute (HORIZON 24,
   EXPANSIONS 10000, PP_TRIES 80, PP_BUDGET 0.5; 154 s per game) +3.2; `TRAFFIC_H` 18 −3.5; `TRAFFIC_F` 0.5
   −82.2; `TOURS` + light stock −79.
+- More no-collision prototype tries (8 seeds, ~915-925 baseline): assigning the globally best (bot, tour)
+  over all orders 912 / 908 / 889 (LATE_W 0.1 / 0.3 / 1); opportunistic stock (fill spare room on a tour
+  with items on the way, SDET extra moves) 898-908, SMAX 2 876. ❌ Rust `CENTRAL_PARK` 0 −38.6.
+- **One-way bay row** (`ROW_DIR` = −1 westbound / +1 eastbound; a step against it costs `ROW_DIR_PEN` = 40
+  in both the distance table and A*; costs ~17% more round-trip distance): 8 seeds vs 714.1: westbound −1.8,
+  eastbound −14.9, westbound with PEN 6 −0.8. Westbound + `ROW_TAX` 0 +8.4 (8 seeds), **16 seeds +16.6 ± 15.2**
+  (720.2 -> 736.9); + TRAFFIC 0 −31.2; + MARGIN 4 −2.4; + TOURS −24.4. Bay row westbound + cross row
+  eastbound loop (`CROSS_DIR` 1; only +0.3 round-trip distance on paper): −84.4, with ROW_TAX 0 −87.8.
 - ❌ Sequential beam for Medium (`GB_SHARED=3 GB_SBEAM=1`, each bot in id order plans a 40-round beam against
   what earlier bots left, claims its current trip; carried items reserved first): 4 seeds 143 → 160 → 182
   as claim bugs were fixed, vs 248 for the fleet planner. Per-bot planning cannot match the joint
