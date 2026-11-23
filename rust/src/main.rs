@@ -762,7 +762,7 @@ impl Res {
     }
     #[inline]
     fn can_be(&self, me: i32, c: u16, t: usize) -> bool {
-        if Some(c) == self.spawn || t >= self.tmax || *NORES || (*NORES_ROW && self.row1[c as usize]) {
+        if Some(c) == self.spawn || t >= self.tmax || *NORES || (!self.row1.is_empty() && self.row1[c as usize]) {
             return true;
         }
         let o = self.occ[t * self.n + c as usize];
@@ -774,7 +774,7 @@ impl Res {
     }
     #[inline]
     fn can_arrive(&self, me: i32, nc: u16, t: usize) -> bool {
-        if Some(nc) == self.spawn || *NORES || (*NORES_ROW && self.row1[nc as usize]) {
+        if Some(nc) == self.spawn || *NORES || (!self.row1.is_empty() && self.row1[nc as usize]) {
             return true;
         }
         let o = self.occ[(t - 1) * self.n + nc as usize];
@@ -2607,6 +2607,15 @@ impl Brain {
         let mut res = Res::new(spawn, n, horizon);
         if *NORES_ROW {
             res.row1 = self.store.as_ref().unwrap().load_row.clone();
+        }
+        if let Ok(z) = std::env::var("GB_NORES_ZONE") {
+            // test only: no reservations in the named zones (row1, cross, bottom, aisles), as SIM_NOCOLL_ZONE.
+            let st = self.store.as_ref().unwrap();
+            res.row1 = (0..st.n).map(|c| {
+                let y = c as i32 / st.w;
+                let k = if y == 1 { "row1" } else if y == 9 { "cross" } else if y >= 15 { "bottom" } else { "aisles" };
+                z.split(',').any(|q| q == k)
+            }).collect();
         }
         for b in 0..nb {
             res.occ[p.pos[b] as usize] = b as i32;
