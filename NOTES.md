@@ -1477,3 +1477,9 @@ the bigger stores have the most room.
   collisions 1 / 17 / 68 of 86.** It picks the last item ~5 rounds after the reveal, then waits ~16 rounds at
   a staging cell, and leaves when ready - distance <= MARGIN (2) - but real travel is ~1.5x the distance, so
   it is late every time. `STAGE_F`: leave when ready <= STAGE_F x distance + MARGIN. Testing 1.5 / 2.
+- ❌ STAGE_F (16 seeds vs 737.6): 1.5 −3.4, 2 −2.1.
+- Last carrier intent before docking (GOAL_LOG, seed 503): at dock−10 54 of 65 are already in "approach"
+  (rank 2: go to the truck's load cells and hold there until docking), not staging - yet ~12 steps away at
+  docking. Hypothesis: the goal requires holding the load cell for r − d + 2 rounds; on the busy row someone's
+  reservation crosses it in that window, so A* finds no goal and the carrier drifts. `APPROACH_HOLD` caps that
+  window. Testing 2 / 5.
