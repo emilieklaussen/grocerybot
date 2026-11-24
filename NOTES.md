@@ -1414,3 +1414,6 @@ the bigger stores have the most room.
   longer than the horizon, so the horizon bug may be why they all failed).
 - ✅ HZ_FIX 1 confirmed: seeds 517-532 +24.1 ± 13.8; **32 seeds +21.6 ± 8.9 (719.0 -> 740.6)**.
 - ❌ With HZ_FIX, AISLE_PAT circulation is still bad (vs 737.6): AISLE_DIR 10 −67.7, 3 −47.8.
+- HZ_FIX on other stores (16 seeds): Expert +0.1 ± 6.8, Hard −2.5 ± 8.4 (no one-way row, few long detours).
+- ✅ **Shipped (v9): `HZ_FIX` 1 is the default for 20+ bots (Nightmare)**, off elsewhere. Check, seeds
+  501-504: 784 736 733 742 (base 691 736 713 680).

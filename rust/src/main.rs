@@ -34,6 +34,7 @@ struct Cfg {
     stage_margin: f64,
     stage_cells: usize,
     row_tax: f64,
+    hz_fix: f64, // HZ_FIX: A* prefers a cheaper over-horizon partial path (default on for 20+ bots: +21.6, 32 seeds)
     round_budget: f64,
     assign_budget: f64,
     pp_tries: usize,
@@ -61,6 +62,7 @@ impl Cfg {
             max_exp: tune_i("EXPANSIONS", 4000) as usize,
             stage_margin: tune_f("MARGIN", if bot_count >= 20 { 2.0 } else { 14.0 }), // Nightmare: wait off the bay row until the truck is 2 rounds out (+31.4 with TRAFFIC)
             stage_cells: tune_i("STAGE_CELLS", 12) as usize,
+            hz_fix: tune_f("HZ_FIX", if bot_count >= 20 { 1.0 } else { 0.0 }),
             row_tax: tune_f("ROW_TAX", if bot_count >= 20 { 0.0 } else { 0.5 }), // Nightmare: one-way row instead (ROW_DIR)
             round_budget: tune_f("ROUND_BUDGET", 0.9),
             assign_budget: tune_f("ASSIGN_BUDGET", if bot_count >= 20 { 0.03 } else { 0.15 }), // Rust LNS converges fast on Nightmare
@@ -889,7 +891,6 @@ static ROWBOOK: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("R
 static AISLE_PAT_ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("AISLE_PAT", 0) == 1);
 static LC_HOLD: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| tune_i("LC_HOLD", 0) as i64);
 static UNPL_FIX: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("UNPL_FIX", 0) == 1);
-static HZ_FIX: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("HZ_FIX", 0.0));
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -2598,7 +2599,7 @@ impl Brain {
                 // HZ_FIX: a goal reached inside the horizon only at a much higher cost than the estimated
                 // total of a path running past the horizon (e.g. 7 wrong-way bay-row steps vs a detour
                 // longer than the horizon) loses to that partial path.
-                if *HZ_FIX > 0.0 && hz_best.0 + *HZ_FIX < g {
+                if self.cfg.hz_fix > 0.0 && hz_best.0 + self.cfg.hz_fix < g {
                     found = Some(hz_best.1);
                 } else {
                     found = Some(kc);
