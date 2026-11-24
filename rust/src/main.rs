@@ -894,6 +894,7 @@ static LC_HOLD: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| tune_i("L
 static UNPL_FIX: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("UNPL_FIX", 0) == 1);
 static SWITCH_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("SWITCH_W", 0.0));
 static ASTAR_STATS: [std::sync::atomic::AtomicU64; 3] = [std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0)];
+static PLAN_PURE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("PLAN_PURE", 0) == 1);
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -2352,6 +2353,7 @@ struct Brain {
     trip_obs: Vec<i32>,
     cur_paths: Vec<Vec<u16>>,  // paths of the latest plan_moves call
     flow_paths: Vec<Vec<u16>>, // paths of the executed plan (input to TRAFFIC next round)
+    dist_plain: Vec<u16>,      // PLAN_PURE: distance table without TRAFFIC costs (for task assignment)
     last_prio: Vec<usize>,     // STICKY: last round's chosen priority order
     tours: Vec<(i32, Vec<u8>)>, // TOURS: per bot (truck or -1, types still to pick)
     tour_inv: Vec<TC>,         // TOURS: last round's inventory counts
@@ -2414,6 +2416,7 @@ impl Brain {
             trip_obs: vec![],
             cur_paths: vec![],
             flow_paths: vec![],
+            dist_plain: vec![],
             last_prio: vec![],
             tours: vec![],
             tour_inv: vec![],
@@ -3950,6 +3953,10 @@ impl Brain {
         let horizon = self.cfg.horizon as i64;
         let need = &p.need;
         let mut remaining: Vec<TC> = need.iter().map(|n| n.unwrap_or([0; NT])).collect();
+        // PLAN_PURE: keep the first (traffic-free) distance table for the task assignment.
+        if *PLAN_PURE && self.dist_plain.is_empty() {
+            self.dist_plain = self.store.as_ref().unwrap().dist.clone();
+        }
         // TRAFFIC (default on for 20+ bots): contraflow step costs from last round's planned paths.
         if tune_i("TRAFFIC", if nb >= 20 { 1 } else { 0 }) == 1 && !self.flow_paths.is_empty() {
             let (fw, cw, th) = (tune_f("TRAFFIC_F", 0.0), tune_f("TRAFFIC_C", 1.0), tune_i("TRAFFIC_H", 10) as usize);
@@ -4159,6 +4166,13 @@ impl Brain {
         } else {
             vec![]
         };
+        let saved_dist = if *PLAN_PURE && !self.dist_plain.is_empty() {
+            let st = self.store.as_mut().unwrap();
+            Some(std::mem::replace(&mut st.dist, self.dist_plain.clone()))
+        } else {
+            None
+        };
+        let st = self.store.as_ref().unwrap();
         let new_routes = {
             let mut ra = Regret {
                 st,
@@ -4453,6 +4467,9 @@ impl Brain {
             ra.routes
         };
         self.routes = new_routes;
+        if let Some(d) = saved_dist {
+            self.store.as_mut().unwrap().dist = d;
+        }
         if tune_i("TOURS", 0) == 1 {
             // TOURS: one truck per trip. Each truck's unclaimed items are split into pick tours of at most the
             // bot's room; a tour goes to the free bot with the best TOUR_LATE_W x lateness + moves per item.
