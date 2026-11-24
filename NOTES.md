@@ -1513,3 +1513,4 @@ the bigger stores have the most room.
 - Testing LOAD_W 3 / 8 and EFF_W 0.3 on Expert.
 - ❌ Expert (16 seeds vs 286.6): LOAD_W 3 +0.6, 8 −4.1; EFF_W 0.3 −5.6. Testing TRIPS 2 on Hard and Expert.
 - TRIPS 2 (16 seeds): Hard −4.6 ± 6.9, Expert +5.3 ± 8.1 (noise). Testing TRAVEL 1.3 (planner assumes 30% slower travel) on Expert and Nightmare.
+- ❌ TRAVEL 1.3 (16 seeds): Expert +1.1 ± 7.7, Nightmare +0.9 ± 12.7.
