@@ -1461,3 +1461,8 @@ the bigger stores have the most room.
 - ❌ Prototypes on Medium without collisions: stock.py 214.9-218.6, tours_jit 231.4, new stock-first
   `stockbot.py` 155.7-157.6 (stock target has no effect). Not pursued.
 - Traffic re-tune with HZ_FIX (16 seeds vs 737.6): TRAFFIC_C 1.5 −8.1, 0.7 +5.8, TRAFFIC_H 15 +2.8 (noise).
+- Expert with Nightmare settings (16 seeds vs 286.6): TRAFFIC 1 −1.0, MARGIN 2 +2.2, both +4.6 (noise).
+- Medium throughput bound: bots are saturated; at ~6 bot-rounds per item (full 3-item trips down one aisle)
+  the cap is ~165 items ~ 370 points, so the leaderboard's 348 runs near full efficiency. We spend 7.8 per
+  item (1.7 items per load) because the objective minimises truck completion times, not bot time per item.
+  Testing TOURS / TOUR_FULL on Medium.
