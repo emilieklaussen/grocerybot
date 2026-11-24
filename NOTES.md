@@ -1452,3 +1452,11 @@ the bigger stores have the most room.
 - Only 8 item types: a random 4-item order contains a given type with p ~ 0.41, so stock is valuable.
   Old SPEC only used idle bots (none on Medium). New `OPP_SPEC` = c: a moving bot with spare room standing
   next to a shelf picks one item there if fewer than c of that type are held fleet-wide. Testing 1 / 2 / 3.
+- ❌ OPP_SPEC on Medium (16 seeds vs Rust 253.6): 1 −15.9 ± 7.7, 2 −29.1, 3 −37.6.
+- ❌ EFF_W on Medium: 0.3 −3.8, 1 −4.9, 3 −9.2.
+- Medium without collisions (Rust): 278.6 (+25.0 ± 4.3). The leaderboard's 348 is far above even this, so on
+  Medium the planner, not traffic, is the gap.
+- Medium layout: each aisle reaches up to 6 of the 8 types and the three trucks sit side by side, so a
+  3-item trip down one aisle costs ~6 rounds per item (the top players' pace).
+- ❌ Prototypes on Medium without collisions: stock.py 214.9-218.6, tours_jit 231.4, new stock-first
+  `stockbot.py` 155.7-157.6 (stock target has no effect). Not pursued.
