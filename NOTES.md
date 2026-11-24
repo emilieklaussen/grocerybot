@@ -1502,3 +1502,12 @@ the bigger stores have the most room.
 - Medium: the gap to the leaderboard (~250 vs 348) is planning, not traffic (no-collision 279); the top runs
   near the ~6 bot-rounds-per-item throughput bound with full trips.
 - ❌ Medium (Rust, 16 seeds vs 253.6): TRIPS 1 −19.2, 3 −5.8; ARRIVAL_W 0.5 −1.6, 0.02 −1.7. Defaults (TRIPS 2) stay.
+
+### 2026-11-24 evening
+- No collisions (16 seeds): Hard 297.3 (+34.1 vs 263.2), Expert 323.2 (+36.6 vs 286.6) - both well below the
+  leaderboard tops (357 / 394): the planner is the larger gap there too.
+- Seed 503: Hard 266 (idle-empty 10.9%, 9.1 moves/item, 1.78 items/load, dock -> done 16.5); Expert 292
+  (idle 12.9%, 15.4 moves/item, 1.60 items/load, dock -> done 18.2). Leg excess over BFS is small on both
+  (Expert 1.3-1.6, Hard 0.4-1.0): paths are fine, the plans are short trips to far items.
+- Nightmare v9 legs (seed 503): empty -> pick excess 4.3 (nocoll 1.4), loaded -> load 3.6 (0.9).
+- Testing LOAD_W 3 / 8 and EFF_W 0.3 on Expert.
