@@ -859,6 +859,7 @@ struct Regret<'a> {
     ph_max: f64,        // phantom units are only inserted below this cost
     aisle_home: Vec<i16>, // each bot's home aisle (-1 = none)
     aisle_w: f64,         // AISLE_W: extra cost for a pick outside the bot's home aisle
+    prev_units: Vec<Vec<(u8, u8)>>, // SWITCH_W: each bot's planned (truck, type) picks last round
     qarr: Vec<(usize, usize, f64)>, // Q_W: other bots' planned (bot, truck, arrival) from last round's routes
 }
 
@@ -891,6 +892,8 @@ static ROWBOOK: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("R
 static AISLE_PAT_ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("AISLE_PAT", 0) == 1);
 static LC_HOLD: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| tune_i("LC_HOLD", 0) as i64);
 static UNPL_FIX: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("UNPL_FIX", 0) == 1);
+static SWITCH_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("SWITCH_W", 0.0));
+static ASTAR_STATS: [std::sync::atomic::AtomicU64; 3] = [std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0)];
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -1294,9 +1297,14 @@ impl<'a> Regret<'a> {
         let mut away = 0.0;
         for b in 0..self.routes.len() {
             for st in &self.routes[b] {
-                if let Stop::P { tr, .. } = st {
+                if let Stop::P { tr, typ, .. } = st {
                     if *tr as usize != self.home[b] {
                         away += self.truck_w;
+                    }
+                    // SWITCH_W: a pick that was not on this bot's route last round costs extra (stops
+                    // units bouncing between bots from round to round).
+                    if *SWITCH_W > 0.0 && b < self.prev_units.len() && !self.prev_units[b].contains(&(*tr, *typ)) {
+                        away += *SWITCH_W;
                     }
                 }
             }
@@ -2170,6 +2178,7 @@ impl<'a> RollModel<'a> {
             aisle_home: vec![],
             aisle_w: 0.0,
             qarr: vec![],
+            prev_units: vec![],
         };
         for b in 0..nb {
             let s0 = ra.initial(b);
@@ -2666,6 +2675,12 @@ impl Brain {
                     heap.push(HE { f: ng + hn, g: ng, t: nt, cx: x, cy: y, c: nc });
                 }
             }
+        }
+        {
+            use std::sync::atomic::Ordering::Relaxed;
+            if found.is_some() { ASTAR_STATS[0].fetch_add(1, Relaxed); }
+            else if expansions > self.cfg.max_exp { ASTAR_STATS[2].fetch_add(1, Relaxed); }
+            else { ASTAR_STATS[1].fetch_add(1, Relaxed); }
         }
         let mut k = found.unwrap_or(best_partial) as i32;
         let mut path = Vec::new();
@@ -4175,6 +4190,7 @@ impl Brain {
                 aisle_home: (0..nb).map(|b| if st.n_aisles > 0 { (b * st.n_aisles / nb) as i16 } else { -1 }).collect(),
                 aisle_w: tune_f("AISLE_W", 0.0),
                 qarr: qarr.clone(),
+                prev_units: if *SWITCH_W > 0.0 { self.routes.iter().map(|r| r.iter().filter_map(|s| match *s { Stop::P { typ, tr, .. } => Some((tr, typ)), _ => None }).collect()).collect() } else { vec![] },
             };
             let mut left: Vec<TC> = remaining.iter().map(|c| {
                 let mut x = *c;
@@ -5157,6 +5173,39 @@ impl Brain {
                 acts = a2;
                 order = alt;
                 best_paths = self.cur_paths.clone();
+            }
+        }
+        if tune_i("GOAL_LOG", 0) == 1 {
+            // GOAL_LOG: one line per bot per round: rank and the first goal cell (flip-flop analysis).
+            let mut line = format!("G {}", p.round);
+            if p.round % 50 == 0 {
+                use std::sync::atomic::Ordering::Relaxed;
+                log(&format!("ASTAR found {} horizon {} maxexp {} (max_exp {}, horizon {})", ASTAR_STATS[0].load(Relaxed), ASTAR_STATS[1].load(Relaxed), ASTAR_STATS[2].load(Relaxed), self.cfg.max_exp, self.cfg.horizon));
+            }
+            for b in 0..nb {
+                match &intents[b] {
+                    Intent::Go { goals, rank, .. } => line += &format!(" {}:{}", rank, goals.first().copied().unwrap_or(0)),
+                    _ => line += " a:0",
+                }
+            }
+            log(&line);
+        }
+        if tune_i("BOT_DEBUG", -1) >= 0 {
+            // BOT_DEBUG=b: log bot b's intent, goals and chosen path every round.
+            let st = self.store.as_ref().unwrap();
+            let b = tune_i("BOT_DEBUG", -1) as usize;
+            if b < nb {
+                let (goals, hold, rank) = match &intents[b] { Intent::Go { goals, hold, rank } => (goals.clone(), *hold, *rank), _ => (vec![], 0, -1) };
+                let path: Vec<(i32, i32)> = best_paths.get(b).map(|v| v.iter().map(|&c| st.xy(c)).collect()).unwrap_or_default();
+                let route: Vec<String> = self.routes.get(b).map(|r| r.iter().map(|s| match s { Stop::P { typ, tr, cell, .. } => format!("P{}t{}@{:?}", typ, tr, st.xy(*cell)), Stop::L { tr } => format!("L{}", tr) }).collect()).unwrap_or_default();
+                if p.round >= tune_i("BOT_DEBUG_R0", 9999) as i64 && p.round <= tune_i("BOT_DEBUG_R1", -1) as i64 {
+                    for o in 0..nb {
+                        let r: Vec<String> = self.routes.get(o).map(|r| r.iter().map(|s| match s { Stop::P { typ, tr, .. } => format!("P{}t{}", typ, tr), Stop::L { tr } => format!("L{}", tr) }).collect()).unwrap_or_default();
+                        log(&format!("  ALL R{} bot {} pos {:?} inv {:?} route {:?}", p.round, o, st.xy(p.pos[o]), p.inv_list[o], r));
+                    }
+                }
+                log(&format!("BOT R{} pos {:?} inv {:?} rank {} hold {} goals {:?} route {:?} path {:?}", p.round, st.xy(p.pos[b]), p.inv_list[b],
+                    rank, hold, goals.iter().take(6).map(|&c| st.xy(c)).collect::<Vec<_>>(), route, path.iter().take(8).collect::<Vec<_>>()));
             }
         }
         if tune_i("EAST_DEBUG", 0) == 1 {

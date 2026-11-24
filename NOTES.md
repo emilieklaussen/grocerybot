@@ -1423,3 +1423,11 @@ the bigger stores have the most room.
 ### Ranked v9 (HZ_FIX), 2026-11-24 12:42-13:03 UTC, 10 Nightmare games (user approved)
 - 734 743 706 717 750 746 737 718 711 724: mean **728.6**, best 750 (v8 ranked mean 728.3 over 38 games).
   No ranked gain visible despite +21.6 ± 8.9 in the simulator (2-sigma gap). Total stays 1877, rank #122.
+- Simulator fidelity re-checked: `tools/sim.py validate` on the 3 latest ranked runs: 0 mismatches in 499 rounds
+  each; ranked Nightmare trips 15-25 rounds and orders 4-7 items, uniform, as in the simulator.
+- Post-fix zones (8 seeds vs 738.4): row free +53.8 (was +118.5 before HZ_FIX), load cells +46.0, aisles +26.4,
+  cross + bottom +31.5.
+- Flip-flops (`GOAL_LOG`, seed 503): 159 A-B-A goal flips per game, mostly idle parking (79); assigned bots
+  ~50. `SWITCH_W` (cost for a pick not on the bot's route last round) 1 / 3: reversals 393 -> 440 / 381, no
+  effect. A* outcomes: goal found 90%, horizon reached 10%, expansion limit never.
+- Re-testing earlier ideas with HZ_FIX on (they may have been spoiled by the horizon bug).
