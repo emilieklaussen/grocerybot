@@ -1417,3 +1417,5 @@ the bigger stores have the most room.
 - HZ_FIX on other stores (16 seeds): Expert +0.1 ± 6.8, Hard −2.5 ± 8.4 (no one-way row, few long detours).
 - ✅ **Shipped (v9): `HZ_FIX` 1 is the default for 20+ bots (Nightmare)**, off elsewhere. Check, seeds
   501-504: 784 736 733 742 (base 691 736 713 680).
+- With HZ_FIX shipped (16 seeds vs 737.6): HORIZON 24 +4.4 ± 13.7, ROW_DIR_PEN 10 +5.8 ± 17.2, 20 +13.3 ± 14.3
+  (noise; defaults stay).
