@@ -888,6 +888,7 @@ static ROW_SPLIT: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i(
 static ROWBOOK: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("ROWBOOK", 0) as i32);
 static AISLE_PAT_ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("AISLE_PAT", 0) == 1);
 static LC_HOLD: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| tune_i("LC_HOLD", 0) as i64);
+static UNPL_FIX: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("UNPL_FIX", 0) == 1);
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -2635,7 +2636,8 @@ impl Brain {
                         if nt == 1 {
                             continue;
                         }
-                        cost = *UNPL_C;
+                        // UNPL_FIX: keep the step's own cost (row direction, traffic) and add the extra.
+                        cost = if *UNPL_FIX { cost + *UNPL_C - 1.0 } else { *UNPL_C };
                     }
                     if nt == 1 && Some(nc) == back {
                         cost += *BACK_PEN; // discourage undoing last round's move

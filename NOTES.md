@@ -1395,3 +1395,9 @@ the bigger stores have the most room.
   passing-through events per game); delivery-leg excess 4.6 -> 1.9, dock -> done 18.6 -> 13.0. Standing on
   load cells: loading 246 (unavoidable), waiting for an undocked truck 176, waiting at a docked truck 93.
   Testing late arrival (`MARGIN` -1 / -2 with LC_HOLD 1) so carriers never wait on the row.
+- ❌ Late arrival: MARGIN −1 + LC_HOLD 1 −2.8 ± 13.0; MARGIN −2 breaks (203: carriers stay staged).
+- Big-detour deliveries (seed 503) are carriers going EAST along the westbound row, dodging down aisles to
+  let the westbound stream pass (26 rounds for 11 steps). 165 of 1341 row moves go east despite the +40
+  wrong-way cost. Suspected cause: in A*, a step into a cell held by a not-yet-planned bot gets cost UNPL_C
+  (1.6) INSTEAD of its step cost, dropping the row-direction and traffic costs. `UNPL_FIX=1` keeps the step
+  cost and adds UNPL_C − 1. Testing; also ROW_DIR_PEN 200.
