@@ -1401,3 +1401,11 @@ the bigger stores have the most room.
   wrong-way cost. Suspected cause: in A*, a step into a cell held by a not-yet-planned bot gets cost UNPL_C
   (1.6) INSTEAD of its step cost, dropping the row-direction and traffic costs. `UNPL_FIX=1` keeps the step
   cost and adds UNPL_C − 1. Testing; also ROW_DIR_PEN 200.
+- `UNPL_FIX` +4.9 ± 13.3, `ROW_DIR_PEN` 200 +9.4 ± 11.9 (16 seeds): eastward row moves barely change
+  (221 -> 213 / 196 on seed 503), so the A* step cost was not the cause.
+- **Found the cause (`GB_EAST_DEBUG=1`): A* horizon cut.** The step costs are right (east 41, west 1-4), but
+  the proper detour (down an aisle, along the cross row, up again, ~24 steps) is longer than the A*
+  horizon, so A* never completes it; it then returns the in-horizon path that reaches the goal - 7
+  wrong-way row steps costing ~287 - instead of the cheaper partial path. `HZ_FIX` = m: when the goal is
+  first reached at cost g but a path that ran out of horizon has estimated total f < g - m, take that
+  partial path. Seed 503: eastward row moves ~220 -> 11; score 725 (m 1) / 759 (m 10). Testing 16 seeds.

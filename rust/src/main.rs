@@ -889,6 +889,7 @@ static ROWBOOK: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("R
 static AISLE_PAT_ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("AISLE_PAT", 0) == 1);
 static LC_HOLD: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| tune_i("LC_HOLD", 0) as i64);
 static UNPL_FIX: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("UNPL_FIX", 0) == 1);
+static HZ_FIX: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("HZ_FIX", 0.0));
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -2586,6 +2587,7 @@ impl Brain {
         let mut best_score = (0i32, h0);
         let mut expansions = 0usize;
         let mut found: Option<usize> = None;
+        let mut hz_best: (f64, usize) = (f64::INFINITY, k0);
         while let Some(HE { f, g, t, c, .. }) = heap.pop() {
             let kc = key(c, t);
             if self.stamp[kc] == epoch && g > self.gbest[kc] {
@@ -2593,12 +2595,22 @@ impl Brain {
             }
             expansions += 1;
             if goal_mask[c as usize] && can_hold(c, t) {
-                found = Some(kc);
+                // HZ_FIX: a goal reached inside the horizon only at a much higher cost than the estimated
+                // total of a path running past the horizon (e.g. 7 wrong-way bay-row steps vs a detour
+                // longer than the horizon) loses to that partial path.
+                if *HZ_FIX > 0.0 && hz_best.0 + *HZ_FIX < g {
+                    found = Some(hz_best.1);
+                } else {
+                    found = Some(kc);
+                }
                 break;
             }
             if (-t, f) < best_score {
                 best_partial = kc;
                 best_score = (-t, f);
+            }
+            if t >= horizon && f < hz_best.0 {
+                hz_best = (f, kc); // HZ_FIX: best path that runs out of horizon (estimated total cost f)
             }
             if t >= horizon || expansions > self.cfg.max_exp {
                 continue;
@@ -5144,6 +5156,19 @@ impl Brain {
                 acts = a2;
                 order = alt;
                 best_paths = self.cur_paths.clone();
+            }
+        }
+        if tune_i("EAST_DEBUG", 0) == 1 {
+            let st = self.store.as_ref().unwrap();
+            for b in 0..nb {
+                let pb = p.pos[b];
+                if st.load_row[pb as usize] && matches!(&acts[b], Action::Move(m) if *m == "move_right") {
+                    let (goals, hold, rank) = match &intents[b] { Intent::Go { goals, hold, rank } => (goals.clone(), *hold, *rank), _ => (vec![], 0, -1) };
+                    let path: Vec<(i32, i32)> = best_paths.get(b).map(|v| v.iter().map(|&c| st.xy(c)).collect()).unwrap_or_default();
+                    log(&format!("EASTW row_dir {} east_w {} west_w {}", st.row_dir, st.step_w(pb, pb + 1), st.step_w(pb, pb - 1)));
+                    log(&format!("EAST R{} bot {} at {:?} inv {} goals {:?} hold {} rank {} path {:?}", p.round, b, st.xy(pb), p.inv_list[b].len(),
+                        goals.iter().map(|&c| st.xy(c)).collect::<Vec<_>>(), hold, rank, path));
+                }
             }
         }
         self.flow_paths = best_paths;
