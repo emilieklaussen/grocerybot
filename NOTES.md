@@ -1514,3 +1514,8 @@ the bigger stores have the most room.
 - ❌ Expert (16 seeds vs 286.6): LOAD_W 3 +0.6, 8 −4.1; EFF_W 0.3 −5.6. Testing TRIPS 2 on Hard and Expert.
 - TRIPS 2 (16 seeds): Hard −4.6 ± 6.9, Expert +5.3 ± 8.1 (noise). Testing TRAVEL 1.3 (planner assumes 30% slower travel) on Expert and Nightmare.
 - ❌ TRAVEL 1.3 (16 seeds): Expert +1.1 ± 7.7, Nightmare +0.9 ± 12.7.
+- ❌ Nightmare with HZ_FIX (16 seeds vs 737.6): TRIPS 2 +0.3 ± 13.3, NEAREST 10 +2.9 ± 13.1.
+- Status: since HZ_FIX, ~35 settings / options re-tested on Nightmare, Expert, Hard and Medium; none beyond
+  noise. The tuned regret planner + prioritized A* sits in a local optimum; the remaining gaps to the
+  leaderboard (Medium/Hard/Expert ~60-80 points even without collisions) need a different planning method,
+  not parameter changes.
