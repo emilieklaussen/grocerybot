@@ -1419,3 +1419,7 @@ the bigger stores have the most room.
   501-504: 784 736 733 742 (base 691 736 713 680).
 - With HZ_FIX shipped (16 seeds vs 737.6): HORIZON 24 +4.4 ± 13.7, ROW_DIR_PEN 10 +5.8 ± 17.2, 20 +13.3 ± 14.3
   (noise; defaults stay).
+
+### Ranked v9 (HZ_FIX), 2026-11-24 12:42-13:03 UTC, 10 Nightmare games (user approved)
+- 734 743 706 717 750 746 737 718 711 724: mean **728.6**, best 750 (v8 ranked mean 728.3 over 38 games).
+  No ranked gain visible despite +21.6 ± 8.9 in the simulator (2-sigma gap). Total stays 1877, rank #122.
