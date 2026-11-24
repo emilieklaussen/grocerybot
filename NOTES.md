@@ -1412,3 +1412,5 @@ the bigger stores have the most room.
 - ✅ **`HZ_FIX` (16 seeds vs 718.5): 1 +19.1 ± 11.6, 10 +18.8 ± 12.5** - first clear gain today. Confirming on
   seeds 517-532; re-testing the one-way aisle circulation with the fix (one-way designs create detours
   longer than the horizon, so the horizon bug may be why they all failed).
+- ✅ HZ_FIX 1 confirmed: seeds 517-532 +24.1 ± 13.8; **32 seeds +21.6 ± 8.9 (719.0 -> 740.6)**.
+- ❌ With HZ_FIX, AISLE_PAT circulation is still bad (vs 737.6): AISLE_DIR 10 −67.7, 3 −47.8.
