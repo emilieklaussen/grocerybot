@@ -1460,3 +1460,4 @@ the bigger stores have the most room.
   3-item trip down one aisle costs ~6 rounds per item (the top players' pace).
 - ❌ Prototypes on Medium without collisions: stock.py 214.9-218.6, tours_jit 231.4, new stock-first
   `stockbot.py` 155.7-157.6 (stock target has no effect). Not pursued.
+- Traffic re-tune with HZ_FIX (16 seeds vs 737.6): TRAFFIC_C 1.5 −8.1, 0.7 +5.8, TRAFFIC_H 15 +2.8 (noise).
