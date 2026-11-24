@@ -1487,3 +1487,17 @@ the bigger stores have the most room.
 - Traces of last carriers 10+ steps away at docking: they move steadily (no stalls) but are far - their
   item's cluster or their previous stop is far from the truck, or the westbound row forces a detour via the
   cross row. A planning/capacity trade-off (the plan itself accepts ~10 rounds late), not a movement bug.
+- ❌ HORIZON 30 + EXPANSIONS 10000 +0.8 ± 13.6; ASSIGN_BUDGET 0.1 −1.4, 0.2 +0.8 (16 seeds vs 737.6).
+
+### Session summary (2026-11-24, 8-hour block after the 10 ranked games)
+- Shipped: `HZ_FIX` (A* horizon cut) for Nightmare, +21.6 ± 8.9 on 32 simulator seeds; neutral on Expert/Hard.
+  Ranked check (10 games, user approved): mean 728.6 vs 728.3 before - the simulator gain did not show in this
+  small sample.
+- Simulator verified against ranked recordings (exact replay; same trip-time and order-size distributions).
+- Tried without gain (all 16-32 seeds): LC_HOLD, LC_PRE, UNPL_FIX, ROW_DIR_PEN, PLAN_PURE (−56), PLAN_TK,
+  TRAFFIC_C/H/F, STAGE_F, APPROACH_HOLD, SWITCH_W, ENDGAME, EMPTY_ROW, BACK_PEN, HORIZON, ASSIGN_BUDGET;
+  one-way row on Expert/Hard; Medium: OPP_SPEC, EFF_W, TOURS/TOUR_FULL, stock prototypes.
+- Where the remaining Nightmare loss is (post-fix): bay row free +54 (load cells +46), aisles +26, cross/bottom
+  +31; the last carrier is ~12.6 steps away at docking because the plan accepts lateness when items are far.
+- Medium: the gap to the leaderboard (~250 vs 348) is planning, not traffic (no-collision 279); the top runs
+  near the ~6 bot-rounds-per-item throughput bound with full trips.
