@@ -1390,3 +1390,8 @@ the bigger stores have the most room.
 - Suspected planning artifact: a carrier standing on its load cell reserves it for the whole horizon
   (hold = horizon + 2), so other bots plan detours although it loads and leaves when the truck docks.
   `LC_HOLD` = n: hold only until the truck docks + n rounds. Testing 1 / 3.
+- `LC_HOLD` (16 seeds vs 718.5): 1 +9.8 ± 14.1, 3 +7.2 ± 12.1 (noise).
+- Load cells free (seed 503, 822 vs 697): the gain is passing through bots STANDING on load cells (124
+  passing-through events per game); delivery-leg excess 4.6 -> 1.9, dock -> done 18.6 -> 13.0. Standing on
+  load cells: loading 246 (unavoidable), waiting for an undocked truck 176, waiting at a docked truck 93.
+  Testing late arrival (`MARGIN` -1 / -2 with LC_HOLD 1) so carriers never wait on the row.
