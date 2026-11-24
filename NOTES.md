@@ -1431,3 +1431,5 @@ the bigger stores have the most room.
   ~50. `SWITCH_W` (cost for a pick not on the bot's route last round) 1 / 3: reversals 393 -> 440 / 381, no
   effect. A* outcomes: goal found 90%, horizon reached 10%, expansion limit never.
 - Re-testing earlier ideas with HZ_FIX on (they may have been spoiled by the horizon bug).
+- Re-tests with HZ_FIX (16 seeds vs 737.6): ROW_SPLIT outward −35.9 ± 12.1; EMPTY_ROW 3 +7.1 ± 9.4; MARGIN 0
+  −5.9; Q_W 0.3 −0.6; **LC_HOLD 1 +18.0 ± 15.1**; BACK_PEN 4 +4.4; JIT 4 −6.9. Confirming LC_HOLD on 517-532.
