@@ -1501,3 +1501,4 @@ the bigger stores have the most room.
   +31; the last carrier is ~12.6 steps away at docking because the plan accepts lateness when items are far.
 - Medium: the gap to the leaderboard (~250 vs 348) is planning, not traffic (no-collision 279); the top runs
   near the ~6 bot-rounds-per-item throughput bound with full trips.
+- ❌ Medium (Rust, 16 seeds vs 253.6): TRIPS 1 −19.2, 3 −5.8; ARRIVAL_W 0.5 −1.6, 0.02 −1.7. Defaults (TRIPS 2) stay.
