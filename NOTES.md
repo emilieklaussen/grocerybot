@@ -1511,3 +1511,4 @@ the bigger stores have the most room.
   (Expert 1.3-1.6, Hard 0.4-1.0): paths are fine, the plans are short trips to far items.
 - Nightmare v9 legs (seed 503): empty -> pick excess 4.3 (nocoll 1.4), loaded -> load 3.6 (0.9).
 - Testing LOAD_W 3 / 8 and EFF_W 0.3 on Expert.
+- ❌ Expert (16 seeds vs 286.6): LOAD_W 3 +0.6, 8 −4.1; EFF_W 0.3 −5.6. Testing TRIPS 2 on Hard and Expert.
