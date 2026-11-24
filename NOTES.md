@@ -1433,3 +1433,6 @@ the bigger stores have the most room.
 - Re-testing earlier ideas with HZ_FIX on (they may have been spoiled by the horizon bug).
 - Re-tests with HZ_FIX (16 seeds vs 737.6): ROW_SPLIT outward −35.9 ± 12.1; EMPTY_ROW 3 +7.1 ± 9.4; MARGIN 0
   −5.9; Q_W 0.3 −0.6; **LC_HOLD 1 +18.0 ± 15.1**; BACK_PEN 4 +4.4; JIT 4 −6.9. Confirming LC_HOLD on 517-532.
+- ❌ LC_HOLD 1 on 517-532: −9.6 ± 9.7 vs HZ_FIX; 32 seeds +4.2 ± 10.1 (not confirmed).
+- ❌ `PLAN_PURE` (assignment uses the traffic-free table): −56.1 ± 9.7. The TRAFFIC costs in the assignment's
+  distances matter a lot, so testing `PLAN_TK` (traffic scaled by k in the assignment table only) 2 / 3.

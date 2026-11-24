@@ -632,7 +632,10 @@ impl Store {
                 tr[a * 4 + d] = x.round().min(200.0) as u16;
             }
         }
-        self.traffic = tr;
+        // PLAN_TK: the distance table (task assignment) sees the traffic costs scaled by PLAN_TK; the path
+        // search (step_w at run time) keeps them unscaled.
+        let k = *PLAN_TK;
+        self.traffic = if (k - 1.0).abs() > 1e-9 { tr.iter().map(|&x| ((x as f64) * k).round().min(400.0) as u16).collect() } else { tr.clone() };
         let mut dist = vec![UNREACH; n * n];
         for s in 0..n {
             if self.walk[s] {
@@ -641,6 +644,7 @@ impl Store {
             }
         }
         self.dist = dist;
+        self.traffic = tr;
         self.set_cache.borrow_mut().clear();
     }
 
@@ -895,6 +899,7 @@ static UNPL_FIX: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i(
 static SWITCH_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("SWITCH_W", 0.0));
 static ASTAR_STATS: [std::sync::atomic::AtomicU64; 3] = [std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0)];
 static PLAN_PURE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("PLAN_PURE", 0) == 1);
+static PLAN_TK: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("PLAN_TK", 1.0));
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
