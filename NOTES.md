@@ -1443,3 +1443,12 @@ the bigger stores have the most room.
 - Still bots on load cells (v9, seed 503): waiting for an away/arriving truck with matching cargo 130
   bot-rounds per game (blocks the row); everything else small. `LC_PRE` = R: while the truck is more than R
   rounds out, carriers near it wait on the aisle cell below one of its load cells. Testing 1 / 2.
+- ❌ `LC_PRE` (16 seeds vs 737.6): 1 −4.9 ± 10.1, 2 −3.1 ± 13.5.
+
+### Medium again (2026-11-24)
+- Simulator now (8 seeds 501-508): Python bot (play.py) 250.1; Rust bot 251.0. Leaderboard top 348.
+- Rust Medium game (seed 503, 255): bots busy 99% of the time (idle 0.9%); 5.9 moves per item, 1.7 items per
+  load, dock -> done 19.2 rounds. Throughput-bound: 7.8 bot-rounds per item; ~348 needs ~5.9.
+- Only 8 item types: a random 4-item order contains a given type with p ~ 0.41, so stock is valuable.
+  Old SPEC only used idle bots (none on Medium). New `OPP_SPEC` = c: a moving bot with spare room standing
+  next to a shelf picks one item there if fewer than c of that type are held fleet-wide. Testing 1 / 2 / 3.

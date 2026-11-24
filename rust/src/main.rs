@@ -5091,6 +5091,49 @@ impl Brain {
                 }
             }
         }
+        // OPP_SPEC=c: a moving bot with spare room (inventory + planned picks < capacity) that stands next to a
+        // shelf picks one item there if fewer than c of that type are held fleet-wide (stock for orders not yet
+        // shown; with few item types it is likely needed soon). Costs one round.
+        let opp = tune_i("OPP_SPEC", 0) as i32;
+        if opp > 0 {
+            let st = self.store.as_ref().unwrap();
+            let mut held_n = [0i32; NT];
+            for b in 0..nb {
+                for &ty in &p.inv_list[b] {
+                    held_n[ty as usize] += 1;
+                }
+                for s in self.routes.get(b).map(|r| r.as_slice()).unwrap_or(&[]) {
+                    if let Stop::P { typ, .. } = s {
+                        held_n[*typ as usize] += 1;
+                    }
+                }
+            }
+            for b in 0..nb {
+                if !matches!(intents[b], Intent::Go { .. }) {
+                    continue;
+                }
+                let planned = self.routes.get(b).map(|r| r.iter().filter(|s| matches!(s, Stop::P { .. })).count()).unwrap_or(0);
+                if p.inv_list[b].len() + planned >= CAPACITY as usize {
+                    continue;
+                }
+                let pb = p.pos[b];
+                let mut best: Option<(i32, usize, u8)> = None;
+                for ty in 0..st.items_by_type.len().min(NT) {
+                    if held_n[ty] >= opp {
+                        continue;
+                    }
+                    if let Some(&it) = st.items_by_type[ty].iter().find(|&&i| st.access[i].contains(&pb)) {
+                        if best.map(|x| held_n[ty] < x.0).unwrap_or(true) {
+                            best = Some((held_n[ty], it, ty as u8));
+                        }
+                    }
+                }
+                if let Some((_, it, ty)) = best {
+                    intents[b] = Intent::Act(Action::Pick(it));
+                    held_n[ty as usize] += 1;
+                }
+            }
+        }
         // UPPER_CAP: admission control for the upper block (bay row + upper aisles, rows 1..cross-1).
         // A bot about to enter it from the cross row waits while the block already holds UPPER_CAP bots;
         // carriers (lowest rank, then nearest) are admitted first.
