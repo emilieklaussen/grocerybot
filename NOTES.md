@@ -1436,3 +1436,10 @@ the bigger stores have the most room.
 - ❌ LC_HOLD 1 on 517-532: −9.6 ± 9.7 vs HZ_FIX; 32 seeds +4.2 ± 10.1 (not confirmed).
 - ❌ `PLAN_PURE` (assignment uses the traffic-free table): −56.1 ± 9.7. The TRAFFIC costs in the assignment's
   distances matter a lot, so testing `PLAN_TK` (traffic scaled by k in the assignment table only) 2 / 3.
+- ❌ PLAN_TK (16 seeds vs 737.6): 2 +2.9 ± 12.1, 3 −10.6 ± 14.0.
+- ❌ One-way row + HZ_FIX on Expert −22.1 ± 7.4, Hard −34.8 ± 8.3 (16 seeds): stays Nightmare-only.
+- Leaderboard tops (2026-11-24): Easy 218, Medium 348, Hard 357, Expert 394, Nightmare 1059 (sum ~2376; ours
+  1877: gaps 10 / 62 / 75 / 81 / 271).
+- Still bots on load cells (v9, seed 503): waiting for an away/arriving truck with matching cargo 130
+  bot-rounds per game (blocks the row); everything else small. `LC_PRE` = R: while the truck is more than R
+  rounds out, carriers near it wait on the aisle cell below one of its load cells. Testing 1 / 2.

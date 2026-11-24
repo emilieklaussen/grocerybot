@@ -900,6 +900,7 @@ static SWITCH_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("
 static ASTAR_STATS: [std::sync::atomic::AtomicU64; 3] = [std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0)];
 static PLAN_PURE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("PLAN_PURE", 0) == 1);
 static PLAN_TK: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("PLAN_TK", 1.0));
+static LC_PRE: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("LC_PRE", -1.0));
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -4866,7 +4867,23 @@ impl Brain {
                 let st = self.store.as_ref().unwrap();
                 let (dd, _) = st.d_load(pb, tr);
                 let r = p.ready[tr];
-                if st.load_cells[tr].contains(&pb) {
+                // LC_PRE=R: while the truck is more than R rounds from docking, carriers wait on the aisle
+                // cell directly below one of its load cells (off the one-lane bay row), not on the row.
+                let pre: Vec<u16> = if *LC_PRE >= 0.0 && r > *LC_PRE {
+                    let w = st.w as usize;
+                    let mut v: Vec<u16> = st.load_cells[tr].iter().filter_map(|&c| {
+                        let below = c as usize + w;
+                        if below < st.n && st.walk[below] && !st.load_row[below] { Some(below as u16) } else { None }
+                    }).collect();
+                    v.sort();
+                    v
+                } else {
+                    vec![]
+                };
+                if !pre.is_empty() && r - dd <= self.cfg.stage_margin + 4.0 {
+                    let hold = if r.is_finite() { (r as i64).min(horizon + 2) } else { horizon + 2 };
+                    intents[b] = Intent::Go { goals: pre, hold, rank: 2 };
+                } else if st.load_cells[tr].contains(&pb) {
                     // LC_HOLD: reserve the load cell only until the truck docks plus LC_HOLD rounds (the bot
                     // loads and leaves), not the whole horizon, so others do not plan detours around it.
                     let lh = *LC_HOLD;
