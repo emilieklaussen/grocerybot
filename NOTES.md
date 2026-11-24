@@ -1409,3 +1409,6 @@ the bigger stores have the most room.
   wrong-way row steps costing ~287 - instead of the cheaper partial path. `HZ_FIX` = m: when the goal is
   first reached at cost g but a path that ran out of horizon has estimated total f < g - m, take that
   partial path. Seed 503: eastward row moves ~220 -> 11; score 725 (m 1) / 759 (m 10). Testing 16 seeds.
+- ✅ **`HZ_FIX` (16 seeds vs 718.5): 1 +19.1 ± 11.6, 10 +18.8 ± 12.5** - first clear gain today. Confirming on
+  seeds 517-532; re-testing the one-way aisle circulation with the fix (one-way designs create detours
+  longer than the horizon, so the horizon bug may be why they all failed).
