@@ -1470,3 +1470,4 @@ the bigger stores have the most room.
 - ❌ 32 seeds with HZ_FIX: EMPTY_ROW 3 +1.9 ± 7.7, BACK_PEN 4 +1.4 ± 8.1.
 - `ENDGAME`: trucks that cannot dock before the last round get no new or kept picks (the fleet planner had no
   end-of-game awareness). Testing Nightmare (32 seeds) and Expert (16).
+- ❌ ENDGAME: Nightmare 32 seeds +1.5 ± 8.5, Expert 16 seeds +1.2 ± 6.6.
