@@ -1466,3 +1466,4 @@ the bigger stores have the most room.
   the cap is ~165 items ~ 370 points, so the leaderboard's 348 runs near full efficiency. We spend 7.8 per
   item (1.7 items per load) because the objective minimises truck completion times, not bot time per item.
   Testing TOURS / TOUR_FULL on Medium.
+- ❌ Medium TOURS (16 seeds vs 253.6): −48.8; + TOUR_FULL −48.9; + LATE_W 0.03 −46.2.
