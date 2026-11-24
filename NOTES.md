@@ -1483,3 +1483,7 @@ the bigger stores have the most room.
   docking. Hypothesis: the goal requires holding the load cell for r − d + 2 rounds; on the busy row someone's
   reservation crosses it in that window, so A* finds no goal and the carrier drifts. `APPROACH_HOLD` caps that
   window. Testing 2 / 5.
+- ❌ APPROACH_HOLD (16 seeds vs 737.6): 2 +4.2 ± 11.1, 5 −3.6 ± 14.9.
+- Traces of last carriers 10+ steps away at docking: they move steadily (no stalls) but are far - their
+  item's cluster or their previous stop is far from the truck, or the westbound row forces a detour via the
+  cross row. A planning/capacity trade-off (the plan itself accepts ~10 rounds late), not a movement bug.
