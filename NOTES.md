@@ -1467,3 +1467,6 @@ the bigger stores have the most room.
   item (1.7 items per load) because the objective minimises truck completion times, not bot time per item.
   Testing TOURS / TOUR_FULL on Medium.
 - ❌ Medium TOURS (16 seeds vs 253.6): −48.8; + TOUR_FULL −48.9; + LATE_W 0.03 −46.2.
+- ❌ 32 seeds with HZ_FIX: EMPTY_ROW 3 +1.9 ± 7.7, BACK_PEN 4 +1.4 ± 8.1.
+- `ENDGAME`: trucks that cannot dock before the last round get no new or kept picks (the fleet planner had no
+  end-of-game awareness). Testing Nightmare (32 seeds) and Expert (16).

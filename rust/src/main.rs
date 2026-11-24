@@ -901,6 +901,7 @@ static ASTAR_STATS: [std::sync::atomic::AtomicU64; 3] = [std::sync::atomic::Atom
 static PLAN_PURE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("PLAN_PURE", 0) == 1);
 static PLAN_TK: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("PLAN_TK", 1.0));
 static LC_PRE: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("LC_PRE", -1.0));
+static ENDGAME: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("ENDGAME", 0) == 1);
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -4212,9 +4213,12 @@ impl Brain {
                 qarr: qarr.clone(),
                 prev_units: if *SWITCH_W > 0.0 { self.routes.iter().map(|r| r.iter().filter_map(|s| match *s { Stop::P { typ, tr, .. } => Some((tr, typ)), _ => None }).collect()).collect() } else { vec![] },
             };
-            let mut left: Vec<TC> = remaining.iter().map(|c| {
+            let mut left: Vec<TC> = remaining.iter().enumerate().map(|(tr, c)| {
                 let mut x = *c;
                 x.iter_mut().for_each(|v| *v = (*v).max(0));
+                if *ENDGAME && p.ready[tr] >= (p.max_rounds - p.round) as f64 - 1.0 {
+                    x = [0; NT]; // ENDGAME: no (kept) picks for a truck that cannot dock in time
+                }
                 x
             }).collect();
             if ph {
@@ -4323,6 +4327,15 @@ impl Brain {
                         if p.ready[tr] - jit_f * est > jit {
                             release[tr][ty] = false;
                         }
+                    }
+                }
+            }
+            // ENDGAME: a truck that cannot dock before the game ends gets no new picks.
+            if *ENDGAME {
+                let rounds_left = (p.max_rounds - p.round) as f64;
+                for tr in 0..ntr.min(ntr_all) {
+                    if p.ready[tr] >= rounds_left - 1.0 {
+                        release[tr] = [false; NT];
                     }
                 }
             }
