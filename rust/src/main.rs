@@ -902,6 +902,7 @@ static PLAN_PURE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i
 static PLAN_TK: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("PLAN_TK", 1.0));
 static LC_PRE: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("LC_PRE", -1.0));
 static ENDGAME: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("ENDGAME", 0) == 1);
+static STAGE_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("STAGE_F", 1.0)); // carriers leave staging when ready <= STAGE_F x distance + MARGIN
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -3889,7 +3890,7 @@ impl Brain {
                 }
                 if st.load_cells[tr].contains(&pb) {
                     intents[b] = Intent::Go { goals: vec![pb], hold: horizon + 2, rank: 0 };
-                } else if r - dd > self.cfg.stage_margin {
+                } else if r - dd * *STAGE_F > self.cfg.stage_margin {
                     let goals = if st.staging_mask[tr][pb as usize] { vec![pb] } else { st.staging[tr].clone() };
                     intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 3 };
                 } else {
@@ -4893,7 +4894,7 @@ impl Brain {
                 } else {
                     vec![]
                 };
-                if !pre.is_empty() && r - dd <= self.cfg.stage_margin + 4.0 {
+                if !pre.is_empty() && r - dd * *STAGE_F <= self.cfg.stage_margin + 4.0 {
                     let hold = if r.is_finite() { (r as i64).min(horizon + 2) } else { horizon + 2 };
                     intents[b] = Intent::Go { goals: pre, hold, rank: 2 };
                 } else if st.load_cells[tr].contains(&pb) {
@@ -4902,7 +4903,7 @@ impl Brain {
                     let lh = *LC_HOLD;
                     let hold = if lh > 0 && r.is_finite() { ((r as i64) + lh).min(horizon + 2) } else { horizon + 2 };
                     intents[b] = Intent::Go { goals: vec![pb], hold, rank: 0 };
-                } else if r - dd > self.cfg.stage_margin {
+                } else if r - dd * *STAGE_F > self.cfg.stage_margin {
                     // Truck still away: wait at a staging cell off the corridor.
                     let goals = if st.staging_mask[tr][pb as usize] { vec![pb] } else { st.staging[tr].clone() };
                     intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 3 };

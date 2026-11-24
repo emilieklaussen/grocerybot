@@ -1471,3 +1471,9 @@ the bigger stores have the most room.
 - `ENDGAME`: trucks that cannot dock before the last round get no new or kept picks (the fleet planner had no
   end-of-game awareness). Testing Nightmare (32 seeds) and Expert (16).
 - ❌ ENDGAME: Nightmare 32 seeds +1.5 ± 8.5, Expert 16 seeds +1.2 ± 6.6.
+- ❌ TRAFFIC_F (16 seeds vs 737.6): 0.1 +2.1, 0.25 −36.1.
+- Carriers moving away from a DOCKED truck they deliver to: ~57 rounds per game (small after HZ_FIX).
+- **Last carrier at docking (v9, seed 503): on the cross row 23 / upper aisles 21 / bay row 13 of 63; without
+  collisions 1 / 17 / 68 of 86.** It picks the last item ~5 rounds after the reveal, then waits ~16 rounds at
+  a staging cell, and leaves when ready - distance <= MARGIN (2) - but real travel is ~1.5x the distance, so
+  it is late every time. `STAGE_F`: leave when ready <= STAGE_F x distance + MARGIN. Testing 1.5 / 2.
