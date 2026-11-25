@@ -87,7 +87,7 @@ impl Cfg {
 
 fn rank_w(rank: i32) -> f64 {
     match rank {
-        0 => 4.0,
+        0 => *RANK_W0,
         1 => 2.0,
         2 => 1.5,
         3 => 0.5,
@@ -922,6 +922,7 @@ static ENDGAME: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("
 static STAGE_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("STAGE_F", 1.0)); // carriers leave staging when ready <= STAGE_F x distance + MARGIN
 static APPROACH_HOLD: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("APPROACH_HOLD", 1e9));
 static NORES_URGENT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("NORES_URGENT", 0) == 1);
+static RANK_W0: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("RANK_W0", 4.0));
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);

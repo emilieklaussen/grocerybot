@@ -1531,3 +1531,4 @@ the bigger stores have the most room.
   collisions - the top keeps free-flow efficiency in traffic.
 - Many types also touch a corridor (y=2 shelves the bay row, y=8/10 the cross row, y=14 the bottom lane).
   `CORRIDOR_PICK` 1: pick from a non-1-wide-aisle cell when the shelf has one; 2: also not from the bay row.
+- ❌ CORRIDOR_PICK (16 seeds vs 737.6): 1 +0.2 ± 8.7, 2 +8.0 ± 15.1. Added RANK_W0 (movement-plan weight of rank-0 bots, 4).
