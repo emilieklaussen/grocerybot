@@ -1540,3 +1540,8 @@ the bigger stores have the most room.
   stays of 8.1 (~94 orders); the top's ~100 orders imply ~8 WITH collisions; ours are 16.9. The last item is
   picked ~16 rounds before docking, yet arrives late: the plan trades lateness linearly against other work.
   `LATE_SQ` adds k x lateness^2 per truck. Testing 0.05 / 0.2 and ARRIVAL_W 0.02.
+- ❌ LATE_SQ (16 seeds vs 737.6): 0.05 +4.6, 0.2 +8.7, 0.5 −2.4, 1 +1.2, 0.5 + TRAVEL 1.3 −1.7; ARRIVAL_W 0.02 −6.0.
+- ❌ Staging (16 seeds vs 737.6): STAGE_NEAR 1 +2.4, + STAGE_F 1.5 +4.3, + STAGE_CELLS 20 +1.7. (Default staging =
+  the 12 parking cells nearest each truck, on/below the cross row.)
+- Started `tools/search.py`: successive-halving random search over 13 options (36 configs on 8 seeds, top 6 on
+  +16 seeds, top 2 on +8 more), paired against the HZ_FIX baseline per seed.
