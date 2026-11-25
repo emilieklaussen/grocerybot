@@ -1551,3 +1551,8 @@ the bigger stores have the most room.
   (v9, seed 503). The farthest type sits 19.1 steps from its truck on average; picked ~4 rounds after the
   reveal it needs ~19 rounds free-flow (~28 with traffic) -> dock + ~10. Stays are dominated by cross-store
   carries of far types (edge trucks: ~93% of orders contain a type >= 18 steps away).
+- ❌ Parameter search (`tools/search.py`, log `results/search_2026-11-25.log`): 27 of 36 random configs on
+  seeds 501-508 before the 2-hour job limit; best +10.9 (within the selection noise of 27 x ±20). Top two on
+  seeds 509-524: −5.4 ± 10.6 and +0.8 ± 10.7. No combination of the existing options helps.
+- Idle bots park mostly on the cross row (rank-4 goals: row 9 2377, row 15 656, row 16 105 per game) - the
+  eastbound long-haul corridor and pick-access row. Re-testing NOTHIN with HZ_FIX.
