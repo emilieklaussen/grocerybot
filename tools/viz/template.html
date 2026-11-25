@@ -219,9 +219,9 @@ const INFO = {
     watch: "Follow the arrows: robots loop down one aisle and up the next, so head-on meetings in aisles are rare. But the extra loops make trips longer, the looping idle robots add traffic of their own, and the bay row is still two-way and crowded.",
   },
   nm_spawn: {
-    name: "Test: spawn parking", order: "4–7", away: "15–25", best: 790,
-    how: "TESTED, NOT USED. Only 14 robots work; the other 6 stay all game on the spawn tile (bottom right), the one tile where robots do not block each other. 4-game simulator average 642 vs 684.5 (16 robots: 648, 12: 608).",
-    watch: "The floor is calmer, but fewer robots deliver less: trucks still wait for their last items.",
+    name: "Test: spawn release", order: "4–7", away: "15–25", best: 790,
+    how: "Your idea: robots should not stand still at the start. The 20 robots start stacked on the spawn tile (bottom right), which has two exits. New rule (SPAWN_RELEASE): every round, when a robot leaves an exit cell, the next waiting robot that has a task steps in behind it (moves resolve in robot-ID order, so a higher ID can follow a lower ID into the cell it just left). In this game the spawn tile is empty after round 16 instead of 19. Most of the remaining standing still at the start is robots with no task: the first orders need only ~33 items, enough for ~11 robots, and the spawn tile is the one place where waiting robots block nobody. Score at round 60: 32 vs 31; this game 705 vs 741 (one game, not a test). Not used yet; simulator test only if you ask.",
+    watch: "Watch the first 20 rounds at the bottom right: robots with a task leave in a stream through both exits; idle robots wait on the spawn tile.",
   },
   nm_pbs: {
     name: "Test: joint planner", order: "4–7", away: "15–25", best: 790,

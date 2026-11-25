@@ -938,6 +938,8 @@ static APPROACH_HOLD: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tun
 static NORES_URGENT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("NORES_URGENT", 0) == 1);
 static RANK_W0: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("RANK_W0", 4.0));
 static LATE_SQ: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("LATE_SQ", 0.0));
+static SPAWN_FIRST: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| tune_i("SPAWN_FIRST", 0));
+static SPAWN_RELEASE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("SPAWN_RELEASE", 0) == 1);
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -5315,6 +5317,20 @@ impl Brain {
             }
             (*rank as f64 - (self.stuck[b].min(12) as f64) / 3.0 - self.starve[b] as f64 / 4.0 + jitter - boost, togo, b)
         }).collect();
+        // SPAWN_FIRST: bots on or near the spawn tile are planned first, in ID order, so the stacked start
+        // streams out of both exits every round (a higher ID can follow into the cell a lower ID just left).
+        if *SPAWN_FIRST > 0 {
+            let st = self.store.as_ref().unwrap();
+            if let Some(sp) = st.spawn {
+                for k in keyed.iter_mut() {
+                    let b = k.2;
+                    if st.d(p.pos[b], sp) <= *SPAWN_FIRST as f64 {
+                        k.0 = -1000.0 + b as f64 * 0.01;
+                        k.1 = 0.0;
+                    }
+                }
+            }
+        }
         keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.1.partial_cmp(&b.1).unwrap()).then(a.2.cmp(&b.2)));
         let mut order: Vec<usize> = keyed.iter().map(|k| k.2).collect();
         if tune_i("PIBT", 0) == 1 {
@@ -5435,6 +5451,49 @@ impl Brain {
             if let Some((a3, c3)) = self.pbs_moves(p, &intents, t0, dl) {
                 if tune_i("PBS_ALWAYS", 0) == 1 || c3 < best_cost {
                     acts = a3;
+                }
+            }
+        }
+        // SPAWN_RELEASE: stream the stacked start out of both spawn exits. For each exit cell: if its occupant
+        // moves away this round, the lowest-ID waiting spawn bot with a task and a higher ID than the occupant
+        // follows it in (ID-order moves make that legal); an empty exit nobody enters takes such a bot too.
+        if *SPAWN_RELEASE {
+            let st = self.store.as_ref().unwrap();
+            if let Some(sp) = st.spawn {
+                let dest = |b: usize, a: &Action| -> u16 {
+                    if let Action::Move(m) = a {
+                        let (x, y) = st.xy(p.pos[b]);
+                        for (dx, dy, name) in MOVES {
+                            if *m == name {
+                                let (nx, ny) = (x + dx, y + dy);
+                                return (ny * st.w + nx) as u16;
+                            }
+                        }
+                    }
+                    p.pos[b]
+                };
+                let exits: Vec<u16> = st.nbrs[sp as usize].clone();
+                let mut used: Vec<usize> = vec![];
+                for &e in &exits {
+                    if (0..nb).any(|b| p.pos[b] != e && dest(b, &acts[b]) == e) {
+                        continue; // someone already moves in
+                    }
+                    let occ = (0..nb).find(|&b| p.pos[b] == e);
+                    let min_id = match occ {
+                        Some(o) => {
+                            if dest(o, &acts[o]) == e {
+                                continue; // occupant stays
+                            }
+                            o + 1
+                        }
+                        None => 0,
+                    };
+                    let cand = (min_id..nb).find(|&b| p.pos[b] == sp && !used.contains(&b) && matches!(acts[b], Action::Wait)
+                        && matches!(&intents[b], Intent::Go { rank, .. } if *rank <= 2));
+                    if let Some(b) = cand {
+                        acts[b] = self.move_to(sp, e);
+                        used.push(b);
+                    }
                 }
             }
         }

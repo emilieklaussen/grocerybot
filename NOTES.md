@@ -1590,3 +1590,14 @@ the bigger stores have the most room.
 - 739 760 725 766 761 720 702 756 748 732 730 747 **790** 766 738 755 764 736 740 702: mean **743.9** (sd 22.1).
 - All 30 v9 games: mean 738.8 vs v8 728.3 (38 games): about +10, consistent with the simulator's +21.6 ± 8.9
   within noise. New Nightmare best **790** (was 788): total **1879**, rank #121.
+
+### User idea: robots should not stand still at the start (2026-11-25)
+- Start (seed 3, v9): the spawn tile empties only after round 19; most rounds release 1 bot, some 0.
+- Causes found: (1) tasked spawn bots keep planning "wait 1 round, then go" because another bot takes the
+  preferred exit first and the second exit looks 1 step longer; (2) most standing bots at the start have no
+  task: the first orders need ~33 items, enough for ~11 bots.
+- `SPAWN_FIRST` (plan spawn-area bots first in ID order): no change (pairs leave every other round).
+- `SPAWN_RELEASE` (after planning: when an exit's occupant moves away, the next waiting tasked spawn bot with a
+  higher ID follows it in; an empty unclaimed exit takes such a bot): spawn empty after round 16 vs 19; still
+  bot-rounds in rounds 0-39 268 vs 255; score at round 60 32 vs 31; game 705 vs 741 (one game). Shown in the
+  replay page's "Test: spawn release" tab (replaces "spawn parking"). Not used; no simulator batch (user rule).
