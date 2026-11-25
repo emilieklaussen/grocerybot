@@ -1573,3 +1573,4 @@ the bigger stores have the most room.
   staging cells, and its items may only be committed to t. First version let stockers serve any truck:
   11-13 loads, ~430 moves each, seed 503: 717. Restricted: 3-6 loads per game, 742. Testing 16 seeds.
 - ❌ GB_STOCKERS (16 seeds vs fresh base): 19:5,18:0 −6.7 ± 18.0; 19:5 −2.4 ± 12.3. Testing ROW_DIR +1 (eastbound) with HZ_FIX.
+- ❌ ROW_DIR +1 (eastbound) with HZ_FIX: −17.4 ± 14.1 (16 seeds). Settling PARK_SPREAD 5 on seeds 533-564.
