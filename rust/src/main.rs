@@ -4234,7 +4234,10 @@ impl Brain {
                 urgent: urgent.clone(),
                 truck_w: self.cfg.truck_w,
                 lc_map: (0..ntr_all).map(|t| t % ntr).collect(),
-                tw: (0..ntr_all).map(|t| if t < ntr { 1.0 } else { tune_f("PH_W", 0.3) }).collect(),
+                tw: (0..ntr_all).map(|t| if t < ntr {
+                    // TW: comma list of per-truck completion weights (default all 1).
+                    std::env::var("GB_TW").ok().and_then(|v| v.split(',').nth(t).and_then(|x| x.trim().parse::<f64>().ok())).unwrap_or(1.0)
+                } else { tune_f("PH_W", 0.3) }).collect(),
                 ph_from: ntr,
                 ph_max: tune_f("PH_MAX", 4.0),
                 // AISLE: bot i's home aisle = i x aisles / bots (spread evenly; user idea).
