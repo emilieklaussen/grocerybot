@@ -1532,3 +1532,11 @@ the bigger stores have the most room.
 - Many types also touch a corridor (y=2 shelves the bay row, y=8/10 the cross row, y=14 the bottom lane).
   `CORRIDOR_PICK` 1: pick from a non-1-wide-aisle cell when the shelf has one; 2: also not from the bay row.
 - ❌ CORRIDOR_PICK (16 seeds vs 737.6): 1 +0.2 ± 8.7, 2 +8.0 ± 15.1. Added RANK_W0 (movement-plan weight of rank-0 bots, 4).
+- ❌ RETIRE 1 ACTIVE 18 −6.6; RANK_W0 12 +8.4, 30 +4.7 (16 seeds vs 737.6, noise).
+- ❌ Structural re-tests with HZ_FIX (16 seeds vs 737.6): AISLE_DIR 10 −75.4, 3 −56.8; CROSS_DIR 1 −181.0,
+  −1 −105.4; AISLE_W 3 −10.4; ONE_TRUCK −26.4; SPEC 1 −35.8; TRAFFIC_AF 0.5 −67.9. The shipped traffic setup
+  is a robust local optimum.
+- Throughput view: orders ~ sum over trucks of 500 / (away ~22 + stay). Our planner without collisions has
+  stays of 8.1 (~94 orders); the top's ~100 orders imply ~8 WITH collisions; ours are 16.9. The last item is
+  picked ~16 rounds before docking, yet arrives late: the plan trades lateness linearly against other work.
+  `LATE_SQ` adds k x lateness^2 per truck. Testing 0.05 / 0.2 and ARRIVAL_W 0.02.

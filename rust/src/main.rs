@@ -923,6 +923,7 @@ static STAGE_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("S
 static APPROACH_HOLD: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("APPROACH_HOLD", 1e9));
 static NORES_URGENT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("NORES_URGENT", 0) == 1);
 static RANK_W0: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("RANK_W0", 4.0));
+static LATE_SQ: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("LATE_SQ", 0.0));
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -1315,6 +1316,11 @@ impl<'a> Regret<'a> {
             let m = a.iter().cloned().fold(-1.0, f64::max);
             if m >= 0.0 {
                 j += m * self.tw[k];
+                if *LATE_SQ > 0.0 && k < self.ready.len() {
+                    // LATE_SQ: squared lateness past docking (a truck waiting long costs disproportionately).
+                    let late = (m - self.ready[k]).max(0.0);
+                    j += *LATE_SQ * late * late * self.tw[k];
+                }
             }
         }
         let mut s = 0.0;
