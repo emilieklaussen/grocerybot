@@ -1545,3 +1545,9 @@ the bigger stores have the most room.
   the 12 parking cells nearest each truck, on/below the cross row.)
 - Started `tools/search.py`: successive-halving random search over 13 options (36 configs on 8 seeds, top 6 on
   +16 seeds, top 2 on +8 more), paired against the HZ_FIX baseline per seed.
+- Urgent carriers standing still >= 4 rounds: 5 runs / 40 bot-rounds per game (small). Dead weight (held items
+  no visible order needs): 0.0 of 19.7 held. No further obvious movement bug.
+- **The last item loaded is the order's farthest type in 29 of 63 orders and the second farthest in 21**
+  (v9, seed 503). The farthest type sits 19.1 steps from its truck on average; picked ~4 rounds after the
+  reveal it needs ~19 rounds free-flow (~28 with traffic) -> dock + ~10. Stays are dominated by cross-store
+  carries of far types (edge trucks: ~93% of orders contain a type >= 18 steps away).
