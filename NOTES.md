@@ -1519,3 +1519,15 @@ the bigger stores have the most room.
   noise. The tuned regret planner + prioritized A* sits in a local optimum; the remaining gaps to the
   leaderboard (Medium/Hard/Expert ~60-80 points even without collisions) need a different planning method,
   not parameter changes.
+
+### Night of 2026-11-25 (Nightmare, user: large rebuilds allowed, done by 12:00 Oslo)
+- ❌ ROW_W with HZ_FIX (16 seeds vs 737.6): 2 −7.4, 3 −62.6. The row really is the needed lateral shortcut.
+- Diagnostic `SIM_NOCOLL_URGENT` + `GB_NORES_URGENT` (bots holding an item a docked truck needs ignore
+  collisions): **+55.8 ± 21.1** (8 seeds). Perfect priority for urgent carriers is worth at most ~56 of the
+  ~250 collision loss; the rest is everyone moving slower.
+- Planner ignoring others under real collisions (`GB_NORES=1`): 40.8 (deadlock), as expected.
+- Reversals (v9): 364 per game, spread over zones.
+- Key comparison: our planner without collisions uses ~19 bot-rounds per item, the leaderboard top ~18 WITH
+  collisions - the top keeps free-flow efficiency in traffic.
+- Many types also touch a corridor (y=2 shelves the bay row, y=8/10 the cross row, y=14 the bottom lane).
+  `CORRIDOR_PICK` 1: pick from a non-1-wide-aisle cell when the shelf has one; 2: also not from the bay row.

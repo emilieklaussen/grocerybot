@@ -449,6 +449,22 @@ impl Store {
                 }
             }
         }
+        // CORRIDOR_PICK: 1 = pick from a corridor cell (a cell with open cells left or right, i.e. not inside a
+        // 1-wide aisle) when the shelf has one; 2 = also never from the bay row when another cell exists.
+        let cp = tune_i("CORRIDOR_PICK", 0);
+        if cp > 0 {
+            let narrow = |c: usize| {
+                let x = c as i32 % w;
+                let open = |xx: i32| xx >= 0 && xx < w && st.walk[(c as i32 - x + xx) as usize];
+                !open(x - 1) && !open(x + 1)
+            };
+            for k in 0..st.access.len() {
+                let off: Vec<u16> = st.access[k].iter().copied().filter(|&c| !narrow(c as usize) && !(cp == 2 && st.load_row[c as usize])).collect();
+                if !off.is_empty() {
+                    st.access[k] = off;
+                }
+            }
+        }
         // Idle bots wait centrally: smallest summed distance to a sample of shelf-side cells
         // (Ichoua, Gendreau & Potvin, Transp. Sci. 2006), not in the outermost columns.
         let mut access_all: Vec<u16> = (0..n).filter(|&c| access_mask[c]).map(|c| c as u16).collect();
