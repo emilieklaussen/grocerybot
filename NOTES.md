@@ -1566,3 +1566,9 @@ the bigger stores have the most room.
 - GB_TW (16 seeds vs 737.6): 1,1,1,1,0.6,0.6 +8.3 ± 13.6; 0.8,1,1.2,1.2,0.7,0.5 +8.2 ± 9.7; 1,1,1,1,1.5,1.5
   +5.9 ± 10.5 (both directions positive -> noise / low baseline sample).
 - `PARK_SPREAD` (16 seeds vs 737.6): 3 +10.9 ± 12.1, 5 +11.0 ± 10.4. Confirming 5 on 517-532.
+- Fresh 32-seed baseline (v9): 742.0 (old 740.6, +1.4 ± 7.8). PARK_SPREAD 5 vs it: +5.2 ± 9.7 (not shipped).
+- Mean type distance per truck: 12.8 / 10.5 / 9.2 / 9.4 / 10.8 / 14.4 (max 24 / 20 / 17 / 22 / 26 / 31;
+  types >= 18 steps: 7 / 3 / 0 / 2 / 4 / 9). Edge trucks, especially truck 5, pay for cross-store carries.
+- `GB_STOCKERS="b:t,..."`: bot b (no planner tasks) holds the 3 types stored farthest from truck t, waits at t's
+  staging cells, and its items may only be committed to t. First version let stockers serve any truck:
+  11-13 loads, ~430 moves each, seed 503: 717. Restricted: 3-6 loads per game, 742. Testing 16 seeds.

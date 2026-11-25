@@ -96,6 +96,20 @@ fn rank_w(rank: i32) -> f64 {
     }
 }
 
+/// STOCKERS="b:t,b:t": bot b holds the 3 item types stored farthest from truck t and waits near t.
+fn stocker_of(b: usize) -> Option<usize> {
+    let v = std::env::var("GB_STOCKERS").ok()?;
+    for part in v.split(',') {
+        let mut it = part.split(':');
+        let bb: usize = it.next()?.trim().parse().ok()?;
+        let tt: usize = it.next()?.trim().parse().ok()?;
+        if bb == b {
+            return Some(tt);
+        }
+    }
+    None
+}
+
 fn log(msg: &str) {
     eprintln!("{msg}");
 }
@@ -4046,6 +4060,9 @@ impl Brain {
         let mut cands = vec![];
         for &(b, idx, ty) in &loose {
             for tr in 0..ntr {
+                if matches!(stocker_of(b), Some(tt) if tt != tr) {
+                    continue; // a stocker's items are only for its own truck
+                }
                 if let Some(nd) = need[tr] {
                     if nd[ty as usize] > 0 {
                         let (dd, _) = st.d_load(p.pos[b], tr);
@@ -4218,7 +4235,7 @@ impl Brain {
                 pos: p.pos.clone(),
                 held: held.clone(),
                 base_load: p.inv_list.iter().map(|l| l.len() as i32).collect(),
-                room: p.inv_list.iter().enumerate().map(|(b, l)| if b >= tune_i("ACTIVE", 999) as usize { 0 } else {
+                room: p.inv_list.iter().enumerate().map(|(b, l)| if b >= tune_i("ACTIVE", 999) as usize || stocker_of(b).is_some() { 0 } else {
                     let r = CAPACITY - l.len() as i32 + CAPACITY * (tune_i("TRIPS", if nb <= 3 { 2 } else { 1 }) as i32 - 1);
                     // PICK_CAP: while round < CAP_ROUNDS, at most this many planned picks per bot (spread the start).
                     if p.round < tune_i("CAP_ROUNDS", 0) { r.min(tune_i("PICK_CAP", 3) as i32) } else { r }
@@ -5017,6 +5034,33 @@ impl Brain {
                 };
                 intents[b] = Intent::Go { goals: vec![goal], hold: 1, rank: 4 };
                 continue;
+            }
+            if let Some(tt) = stocker_of(b) {
+                // Stocker: hold the 3 types stored farthest from truck tt; refill, then wait at tt's staging cells.
+                if tt < st.load_cells.len() {
+                    let mut far: Vec<(f64, usize)> = (0..st.items_by_type.len().min(NT)).filter(|&ty| !st.items_by_type[ty].is_empty()).map(|ty| {
+                        let d = st.items_by_type[ty].iter().flat_map(|&i| st.access[i].iter()).map(|&c| st.d_load(c, tt).0).fold(INF, f64::min);
+                        (d, ty)
+                    }).collect();
+                    far.sort_by(|a, c| c.0.partial_cmp(&a.0).unwrap());
+                    let want: Vec<usize> = far.iter().take(3).map(|x| x.1).collect();
+                    let missing: Vec<usize> = want.iter().copied().filter(|&ty| !p.inv_list[b].iter().any(|&h| h as usize == ty)).collect();
+                    if !missing.is_empty() && p.inv_list[b].len() < CAPACITY as usize {
+                        let ty = missing[0];
+                        if let Some(&it) = st.items_by_type[ty].iter().find(|&&i| st.access[i].contains(&pb)) {
+                            intents[b] = Intent::Act(Action::Pick(it));
+                        } else {
+                            let mut g: Vec<u16> = st.items_by_type[ty].iter().flat_map(|&i| st.access[i].iter().copied()).collect();
+                            g.sort();
+                            g.dedup();
+                            intents[b] = Intent::Go { goals: g, hold: 2, rank: 3 };
+                        }
+                    } else {
+                        let goals = if st.staging_mask[tt][pb as usize] { vec![pb] } else { st.staging[tt].clone() };
+                        intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 4 };
+                    }
+                    continue;
+                }
             }
             let goals = if self.cfg.zone_park && !st.zone_goals.is_empty() {
                 // Idle: wait at the end of this bot's own aisle (at least one bot per aisle).
