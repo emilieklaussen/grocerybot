@@ -1572,3 +1572,4 @@ the bigger stores have the most room.
 - `GB_STOCKERS="b:t,..."`: bot b (no planner tasks) holds the 3 types stored farthest from truck t, waits at t's
   staging cells, and its items may only be committed to t. First version let stockers serve any truck:
   11-13 loads, ~430 moves each, seed 503: 717. Restricted: 3-6 loads per game, 742. Testing 16 seeds.
+- ❌ GB_STOCKERS (16 seeds vs fresh base): 19:5,18:0 −6.7 ± 18.0; 19:5 −2.4 ± 12.3. Testing ROW_DIR +1 (eastbound) with HZ_FIX.
