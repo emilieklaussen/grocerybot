@@ -209,27 +209,27 @@ const INFO = {
     watch: "The 1-wide aisles and the top row get crowded. Idle robots wait at the cross row in the middle, close to every shelf.",
   },
   nightmare: {
-    name: "Nightmare", order: "4–7", away: "15–25", best: 788,
+    name: "Nightmare", order: "4–7", away: "15–25", best: 790,
     how: "Twenty robots, six trucks, 500 rounds (Rust bot). Regret-insertion task assignment with a little large-neighbourhood search (Chen et al. 2021), space-time A* with reservations and 40 randomized priority orders per round (Bennewitz, Burgard and Thrun 2002), idle robots parked at central cells, carriers waiting off the bay row until their truck is 2 rounds away, and a distance table rebuilt every round so a step costs extra for each robot planning to come the opposite way (Chen, Harabor, Li and Stuckey, AAAI 2024). New tonight: the single-lane bay row in front of the trucks is one-way westbound (arrows); going east along it costs 40 extra steps in both the task assignment and the path search, and the old per-step bay-row tax is gone. Trips get ~17% longer on paper, but head-on jams on the bay row disappear: +16.7 points over 32 simulator games. New: a path-search fix. A robot's path search only looks 18 rounds ahead; when the proper detour around the one-way row was longer than that, it used to drive east along the row anyway (about 220 wrong-way steps per game) and other robots had to dodge into aisles. Now a cheaper path that runs past the look-ahead wins over an expensive one that reaches the goal inside it: wrong-way steps drop to ~11 per game, +21.6 points over 32 simulator games.",
     watch: "Follow the arrows on the top row: robots only drive west along it (almost no wrong-way steps any more). To reach a truck east of them they go down an aisle, along the cross row and back up, so robots no longer stand nose to nose on the bay row.",
   },
   nm_aisle: {
-    name: "Test: one-way aisles", order: "4–7", away: "15–25", best: 788,
+    name: "Test: one-way aisles", order: "4–7", away: "15–25", best: 790,
     how: "TESTED, NOT USED. Aisles are one-way for a circular flow (arrows on the floor): single-lane aisles alternate down / up, two-lane aisles run down on the left lane and up on the right; going the wrong way costs 10 extra steps in the planner. Idle robots never park: they keep looping down one aisle, along a cross row and up the next (lower half only, away from the bay row). Each robot also has a home aisle (picking elsewhere costs 3 extra). 4-game simulator averages vs 684.5 for the current bot: one-way only 644, + idle robots looping 599, + home aisles 604.",
     watch: "Follow the arrows: robots loop down one aisle and up the next, so head-on meetings in aisles are rare. But the extra loops make trips longer, the looping idle robots add traffic of their own, and the bay row is still two-way and crowded.",
   },
   nm_spawn: {
-    name: "Test: spawn parking", order: "4–7", away: "15–25", best: 788,
+    name: "Test: spawn parking", order: "4–7", away: "15–25", best: 790,
     how: "TESTED, NOT USED. Only 14 robots work; the other 6 stay all game on the spawn tile (bottom right), the one tile where robots do not block each other. 4-game simulator average 642 vs 684.5 (16 robots: 648, 12: 608).",
     watch: "The floor is calmer, but fewer robots deliver less: trucks still wait for their last items.",
   },
   nm_pbs: {
-    name: "Test: joint planner", order: "4–7", away: "15–25", best: 788,
+    name: "Test: joint planner", order: "4–7", away: "15–25", best: 790,
     how: "TESTED, NOT USED. Movement by windowed priority-based search: robots first plan alone, then each collision in the next 8 rounds is split into 'A goes first' / 'B goes first' and the one that yields re-plans. Collision-free in 492 of 500 rounds, but 612 average vs 684.5 (window 18: 681, same as the current planner).",
     watch: "Paths are conflict-free for 8 rounds but short-sighted: watch robots commit to routes that run into traffic just beyond the window.",
   },
   nm_nocoll: {
-    name: "Test: no collisions", order: "4–7", away: "15–25", best: 788,
+    name: "Test: no collisions", order: "4–7", away: "15–25", best: 790,
     how: "NOT POSSIBLE IN REAL GAMES (the server blocks moves into occupied cells). Our simulator with collisions switched off and the planner ignoring other robots, to measure what traffic costs: seed 501 scored 890 vs 668, trucks waited ~12 rounds instead of ~22.",
     watch: "Robots walk straight through each other (several can share a cell), especially on the bay row: this is the gap between our bot and a traffic-free world.",
   },

@@ -1585,3 +1585,8 @@ the bigger stores have the most room.
 - Tried without gain (16-64 seeds each): ROW_W, RANK_W0, RETIRE, CORRIDOR_PICK, AISLE_DIR, CROSS_DIR, AISLE_W,
   ONE_TRUCK, SPEC, TRAFFIC_AF, LATE_SQ, ARRIVAL_W, STAGE_NEAR/STAGE_F/STAGE_CELLS, NOTHIN, GB_TW, PARK_SPREAD,
   GB_STOCKERS (edge-truck stock bots), ROW_DIR +1, and a 27-config random search over 13 options.
+
+### Ranked v9 batch 2 (2026-11-25, 20 Nightmare games, user approved)
+- 739 760 725 766 761 720 702 756 748 732 730 747 **790** 766 738 755 764 736 740 702: mean **743.9** (sd 22.1).
+- All 30 v9 games: mean 738.8 vs v8 728.3 (38 games): about +10, consistent with the simulator's +21.6 ± 8.9
+  within noise. New Nightmare best **790** (was 788): total **1879**, rank #121.
