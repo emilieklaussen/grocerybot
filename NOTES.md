@@ -1563,3 +1563,6 @@ the bigger stores have the most room.
 - Idle bots stand mostly in the west (idle-still bot-rounds by x band 0-4: 174, 5-9: 486, 10-14: 79, 15-19: 22,
   20-24: 227, 25+: 2): the westbound row drifts empty bots west, the east trucks lack nearby help.
   `PARK_SPREAD` = B: idle bots in an over-full band move to the nearest under-full band's central cells.
+- GB_TW (16 seeds vs 737.6): 1,1,1,1,0.6,0.6 +8.3 ± 13.6; 0.8,1,1.2,1.2,0.7,0.5 +8.2 ± 9.7; 1,1,1,1,1.5,1.5
+  +5.9 ± 10.5 (both directions positive -> noise / low baseline sample).
+- `PARK_SPREAD` (16 seeds vs 737.6): 3 +10.9 ± 12.1, 5 +11.0 ± 10.4. Confirming 5 on 517-532.
