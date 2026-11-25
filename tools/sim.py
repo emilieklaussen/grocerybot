@@ -135,6 +135,14 @@ class Engine:
                     per_bot[b] = a
         occupied = Counter(tuple(b["position"]) for b in s["bots"])
         closed = set()
+        # SIM_NOCOLL_URGENT (offline diagnosis): bots holding an item a docked truck still needs ignore collisions.
+        urgent = set()
+        if os.environ.get("SIM_NOCOLL_URGENT"):
+            need = Counter()
+            for t in s["trucks"]:
+                if t["state"] == "docked" and t["order"]:
+                    need += Counter(t["order"]["items_required"]) - Counter(t["order"]["items_delivered"])
+            urgent = {b["id"] for b in s["bots"] if any(need[x] > 0 for x in b["inventory"])}
         for bot in sorted(s["bots"], key=lambda b: b["id"]):
             a = per_bot.get(bot["id"])
             if not a:
@@ -148,7 +156,7 @@ class Engine:
                     continue
                 if nxt in self.walls or nxt in self.shelves:
                     continue
-                if occupied[nxt] and nxt != self.spawn and not os.environ.get("SIM_NOCOLL") and not (os.environ.get("SIM_NOCOLL_ROW") and nxt[1] == 1) and not _nocoll_zone(nxt):
+                if occupied[nxt] and nxt != self.spawn and bot["id"] not in urgent and not os.environ.get("SIM_NOCOLL") and not (os.environ.get("SIM_NOCOLL_ROW") and nxt[1] == 1) and not _nocoll_zone(nxt):
                     continue
                 occupied[pos] -= 1
                 occupied[nxt] += 1

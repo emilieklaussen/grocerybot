@@ -788,7 +788,7 @@ impl Res {
     }
     #[inline]
     fn can_be(&self, me: i32, c: u16, t: usize) -> bool {
-        if Some(c) == self.spawn || t >= self.tmax || *NORES || (!self.row1.is_empty() && self.row1[c as usize]) {
+        if Some(c) == self.spawn || t >= self.tmax || *NORES || (!self.row1.is_empty() && self.row1[c as usize]) || ASTAR_FREE.with(|f| f.get()) {
             return true;
         }
         let o = self.occ[t * self.n + c as usize];
@@ -800,7 +800,7 @@ impl Res {
     }
     #[inline]
     fn can_arrive(&self, me: i32, nc: u16, t: usize) -> bool {
-        if Some(nc) == self.spawn || *NORES || (!self.row1.is_empty() && self.row1[nc as usize]) {
+        if Some(nc) == self.spawn || *NORES || (!self.row1.is_empty() && self.row1[nc as usize]) || ASTAR_FREE.with(|f| f.get()) {
             return true;
         }
         let o = self.occ[(t - 1) * self.n + nc as usize];
@@ -886,6 +886,7 @@ static ROW_X1: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| tune_i("RO
 static TOUR_FULL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("TOUR_FULL", 0) == 1);
 static HOLD_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("HOLD_W", 0.0));
 static EMPTY_ROW: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("EMPTY_ROW", 0.0));
+thread_local! { static ASTAR_FREE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 thread_local! { static ASTAR_EMPTY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 static Q_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("Q_W", 0.0));
 static QR_W: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("QR_W", 0.0));
@@ -904,6 +905,7 @@ static LC_PRE: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("LC
 static ENDGAME: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("ENDGAME", 0) == 1);
 static STAGE_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("STAGE_F", 1.0)); // carriers leave staging when ready <= STAGE_F x distance + MARGIN
 static APPROACH_HOLD: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("APPROACH_HOLD", 1e9));
+static NORES_URGENT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| tune_i("NORES_URGENT", 0) == 1);
 static JIT: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT", -1.0));
 static JIT_F: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| tune_f("JIT_F", 1.0));
 static ROW_DIR_PEN: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| tune_i("ROW_DIR_PEN", 40) as u16);
@@ -2666,7 +2668,7 @@ impl Brain {
                     if !res.can_arrive(me, nc, nt as usize) {
                         continue;
                     }
-                    if unplanned[nc as usize] && !*NORES && !(!res.row1.is_empty() && res.row1[nc as usize]) {
+                    if unplanned[nc as usize] && !*NORES && !ASTAR_FREE.with(|f| f.get()) && !(!res.row1.is_empty() && res.row1[nc as usize]) {
                         if nt == 1 {
                             continue;
                         }
@@ -2783,6 +2785,9 @@ impl Brain {
             let mut path = None;
             if t0.elapsed().as_secs_f64() < self.cfg.round_budget {
                 ASTAR_EMPTY.with(|e| e.set(p.inv_list[b].is_empty()));
+                // NORES_URGENT (test only, with SIM_NOCOLL_URGENT): a bot holding an item a docked truck still
+                // needs plans without reservations.
+                ASTAR_FREE.with(|f| f.set(*NORES_URGENT && p.inv_list[b].iter().any(|&ty| (0..p.need.len()).any(|t| p.ready[t] <= 0.0 && p.need[t].map(|n| n[ty as usize] > 0).unwrap_or(false)))));
                 path = self.astar(b as i32, pb, goals, &goal_mask, *hold, &res, &others, self.prev_pos[b]);
             }
             for &g in goals {
