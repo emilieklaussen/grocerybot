@@ -1574,3 +1574,14 @@ the bigger stores have the most room.
   11-13 loads, ~430 moves each, seed 503: 717. Restricted: 3-6 loads per game, 742. Testing 16 seeds.
 - ❌ GB_STOCKERS (16 seeds vs fresh base): 19:5,18:0 −6.7 ± 18.0; 19:5 −2.4 ± 12.3. Testing ROW_DIR +1 (eastbound) with HZ_FIX.
 - ❌ ROW_DIR +1 (eastbound) with HZ_FIX: −17.4 ± 14.1 (16 seeds). Settling PARK_SPREAD 5 on seeds 533-564.
+- ❌ PARK_SPREAD 5 on seeds 533-564: +1.7 ± 10.6; **64 seeds +3.5 ± 7.2** - not shipped.
+
+### Night summary (2026-11-25)
+- No change beat the shipped v9 (HZ_FIX) beyond noise. Shipped bot unchanged.
+- Measured this night: perfect priority for urgent carriers is worth at most ~56 of the ~250 collision loss;
+  the last item of an order is usually its farthest type (19 steps on average); the east trucks (esp. truck 5)
+  are inherently expensive (mean type distance 14.4 vs 9.2 for truck 2) and have the longest stays even
+  without collisions; idle bots drift west.
+- Tried without gain (16-64 seeds each): ROW_W, RANK_W0, RETIRE, CORRIDOR_PICK, AISLE_DIR, CROSS_DIR, AISLE_W,
+  ONE_TRUCK, SPEC, TRAFFIC_AF, LATE_SQ, ARRIVAL_W, STAGE_NEAR/STAGE_F/STAGE_CELLS, NOTHIN, GB_TW, PARK_SPREAD,
+  GB_STOCKERS (edge-truck stock bots), ROW_DIR +1, and a 27-config random search over 13 options.
