@@ -1556,3 +1556,10 @@ the bigger stores have the most room.
   seeds 509-524: −5.4 ± 10.6 and +0.8 ± 10.7. No combination of the existing options helps.
 - Idle bots park mostly on the cross row (rank-4 goals: row 9 2377, row 15 656, row 16 105 per game) - the
   eastbound long-haul corridor and pick-access row. Re-testing NOTHIN with HZ_FIX.
+- ❌ NOTHIN with HZ_FIX (16 seeds vs 737.6): −6.8 ± 13.7; + STAGE_NEAR −11.2 ± 9.9.
+- Per-truck stays (seed 503): real 18.4 / 16.3 / 14.6 / 15.7 / 15.6 / 21.6; without collisions (two-way row)
+  8.7 / 5.8 / 3.9 / 4.0 / 14.2 / 16.6 (orders 14 / 16 / 17 / 16 / 12 / 11): the east trucks are expensive.
+  Testing `GB_TW` per-truck completion weights.
+- Idle bots stand mostly in the west (idle-still bot-rounds by x band 0-4: 174, 5-9: 486, 10-14: 79, 15-19: 22,
+  20-24: 227, 25+: 2): the westbound row drifts empty bots west, the east trucks lack nearby help.
+  `PARK_SPREAD` = B: idle bots in an over-full band move to the nearest under-full band's central cells.

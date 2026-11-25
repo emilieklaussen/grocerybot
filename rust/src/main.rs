@@ -5028,6 +5028,41 @@ impl Brain {
             intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 4 };
         }
 
+        // PARK_SPREAD=B: spread idle bots over B vertical bands of the store (the westbound row drifts empty bots
+        // west). An idle bot in a band holding more than its share moves to the central parking cells of the
+        // nearest band below its share.
+        let bands = tune_i("PARK_SPREAD", 0) as i32;
+        if bands > 1 {
+            let st = self.store.as_ref().unwrap();
+            let w = st.w;
+            let band = |c: u16| ((c as i32 % w) * bands / w).min(bands - 1);
+            let idle: Vec<usize> = (0..nb).filter(|&b| matches!(&intents[b], Intent::Go { rank: 4, hold, .. } if *hold == horizon + 2)).collect();
+            if !idle.is_empty() {
+                let share = (idle.len() as i32 + bands - 1) / bands;
+                let mut cnt = vec![0i32; bands as usize];
+                for &b in &idle {
+                    cnt[band(p.pos[b]) as usize] += 1;
+                }
+                let mut order = idle.clone();
+                order.sort_by_key(|&b| p.pos[b] as i32 % w);
+                for &b in &order {
+                    let my = band(p.pos[b]) as usize;
+                    if cnt[my] <= share {
+                        continue;
+                    }
+                    let target = (0..bands as usize).filter(|&k| cnt[k] < share).min_by_key(|&k| (k as i32 - my as i32).abs());
+                    if let Some(k) = target {
+                        let goals: Vec<u16> = st.central_park.iter().copied().filter(|&c| band(c) as usize == k).collect();
+                        let goals = if goals.is_empty() { st.parking.iter().copied().filter(|&c| band(c) as usize == k).collect::<Vec<u16>>() } else { goals };
+                        if !goals.is_empty() {
+                            cnt[my] -= 1;
+                            cnt[k] += 1;
+                            intents[b] = Intent::Go { goals, hold: horizon + 2, rank: 4 };
+                        }
+                    }
+                }
+            }
+        }
         if tune_i("TOUR_DEBUG", 0) < 0 && self.tour_dock.iter().any(|&d| d == 30) {
             let st = self.store.as_ref().unwrap();
             let desc: Vec<String> = (0..nb).filter(|&b| held[b][..ntr].iter().any(|&n| n > 0)).map(|b| match &intents[b] {
